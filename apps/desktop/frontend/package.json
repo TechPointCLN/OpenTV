@@ -1,7 +1,7 @@
 {
   "name": "opentv-desktop-ui",
   "private": true,
-  "version": "2.1.13",
+  "version": "2.1.14",
   "type": "module",
   "scripts": {
     "dev": "vite --port 5173 --strictPort",

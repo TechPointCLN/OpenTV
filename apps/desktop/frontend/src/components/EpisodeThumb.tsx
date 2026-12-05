@@ -23,17 +23,22 @@ export const EpisodeThumb: React.FC<{
 
   if (activeSrc) {
     return (
-      <img
-        src={activeSrc}
-        alt=""
-        loading="lazy"
-        draggable={false}
-        onError={() => {
-          if (activeSrc === src) setFailedSrc(src);
-          else setFailedFallback(fallbackSrc);
-        }}
-        className={`pointer-events-none absolute inset-0 h-full w-full object-cover ${imgClassName}`}
-      />
+      <div className="pointer-events-none absolute inset-0 overflow-hidden">
+        <img
+          src={activeSrc}
+          alt=""
+          loading="lazy"
+          draggable={false}
+          onError={() => {
+            if (activeSrc === src) setFailedSrc(src);
+            else setFailedFallback(fallbackSrc);
+          }}
+          className={`absolute inset-0 h-full w-full object-cover saturate-[0.82] brightness-[0.92] contrast-[1.04] ${imgClassName}`}
+        />
+        {/* Filtro suave para que la miniatura no se vea tan chillona y gane profundidad. */}
+        <div className="absolute inset-0 bg-black/10" />
+        <div className="absolute inset-0 bg-gradient-to-t from-black/45 via-black/0 to-black/15" />
+      </div>
     );
   }
   return (

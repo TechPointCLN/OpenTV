@@ -7,6 +7,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -485,6 +487,11 @@ fun TvPosterCard(
     val ui = LocalOpenTvUi.current
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (focused) 1.08f else 1f,
+        animationSpec = tween(durationMillis = 120),
+        label = "posterScale",
+    )
     val shape = RoundedCornerShape(8.dp)
     val fr = remember { FocusRequester() }
     if (restoreFocus) {
@@ -500,9 +507,8 @@ fun TvPosterCard(
             .size(PosterW, PosterH)
             .zIndex(if (focused) 1f else 0f)
             .graphicsLayer {
-                val s = if (focused) 1.08f else 1f
-                scaleX = s
-                scaleY = s
+                scaleX = scale
+                scaleY = scale
             }
             .focusRequester(fr)
             .onFocusChanged {
@@ -598,6 +604,11 @@ private fun TvContinueCard(
     val ui = LocalOpenTvUi.current
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (focused) 1.08f else 1f,
+        animationSpec = tween(durationMillis = 120),
+        label = "cwScale",
+    )
     val shape = RoundedCornerShape(8.dp)
     val fr = remember { FocusRequester() }
     if (restoreFocus) {
@@ -613,9 +624,8 @@ private fun TvContinueCard(
             .size(186.dp, 104.5.dp)
             .zIndex(if (focused) 1f else 0f)
             .graphicsLayer {
-                val s = if (focused) 1.08f else 1f
-                scaleX = s
-                scaleY = s
+                scaleX = scale
+                scaleY = scale
             }
             .focusRequester(fr)
             .onFocusChanged {

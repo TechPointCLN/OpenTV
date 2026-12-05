@@ -136,7 +136,7 @@ fun OpenTvImage(
 
 /**
  * Episode still that falls back to the series backdrop ([fallbackUrl]) when the episode has
- * no picture or fails to load, and only shows the generic OpenTV artwork (logo + "T1 · E3")
+ * no picture or fails to load, and only shows the generic OpenTV artwork (logo + "E3")
  * when both are unavailable. Fills its parent box.
  */
 @Composable
@@ -157,20 +157,41 @@ fun EpisodeThumb(
         else -> null
     }
     if (!activeUrl.isNullOrBlank()) {
-        OpenTvImage(
-            url = activeUrl,
-            contentDescription = null,
-            targetWidthPx = targetWidthPx,
-            modifier = modifier,
-            onError = {
-                if (activeUrl == url) primaryFailed = true
-                else fallbackFailed = true
-            },
-        )
+        Box(modifier = modifier) {
+            OpenTvImage(
+                url = activeUrl,
+                contentDescription = null,
+                targetWidthPx = targetWidthPx,
+                modifier = Modifier.fillMaxSize(),
+            )
+            // Subtle cinematic filter: softens loud colors and adds depth.
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.10f)),
+            )
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            colorStops = arrayOf(
+                                0f to Color.Black.copy(alpha = 0.18f),
+                                0.35f to Color.Transparent,
+                                1f to Color.Black.copy(alpha = 0.42f),
+                            ),
+                        ),
+                    ),
+            )
+        }
         return
     }
     Column(
-        modifier = modifier.background(OpenTvColors.Ink800),
+        modifier = modifier.background(
+            Brush.verticalGradient(
+                listOf(OpenTvColors.Ink800, OpenTvColors.Ink900),
+            ),
+        ),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
@@ -178,7 +199,7 @@ fun EpisodeThumb(
             painter = painterResource(id = R.drawable.ic_opentv_logo),
             colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(OpenTvColors.Content),
             contentDescription = null,
-            modifier = Modifier.size(26.dp).alpha(0.26f),
+            modifier = Modifier.size(24.dp).alpha(0.22f),
         )
         if (label.isNotBlank()) {
             Spacer(Modifier.height(4.dp))

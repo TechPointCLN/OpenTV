@@ -56,6 +56,8 @@ interface DetailScreenProps {
     chosen: StreamSource | null,
     ranked: StreamSource[],
     fromStart?: boolean,
+    seasons?: number[],
+    tmdbTvId?: string,
   ) => void;
   onToast: (msg: string) => void;
 }
@@ -191,7 +193,7 @@ export const DetailScreen: React.FC<DetailScreenProps> = ({
   );
   // Same width as the poster cards, so the file is usually already in the browser cache.
   const posterSrc = useMemo(() => (lite ? resizedImageUrl(item.poster, 400) : ''), [item.poster, lite]);
-  const genres = useMemo(() => localizedGenres(item.genres, 6), [item.genres]);
+  const genres = useMemo(() => localizedGenres(item.genres, 3), [item.genres]);
 
   // Episode to resume: the one played last (any number), or the next one after a finished
   // episode. "Seguir viendo" passes its card's episode explicitly (`resumeEpisode`).
@@ -351,7 +353,7 @@ export const DetailScreen: React.FC<DetailScreenProps> = ({
     }
     // Auto-play: the player opens at once and searches/picks inside its own loading screen.
     stopWatching();
-    onPlayStream(item, ep, detail.episodes, null, [], false);
+    onPlayStream(item, ep, detail.episodes, null, [], false, detail.seasons, detail.tmdbTvId);
   };
 
   const triggerDownload = async (ep: Episode | null) => {
@@ -383,13 +385,13 @@ export const DetailScreen: React.FC<DetailScreenProps> = ({
   };
 
   const isSeriesLike = item.type === 'series' || item.type === 'anime' || detail.seasons.length > 0;
+  const seasonCount = detail.seasons.length;
   const metaLine = [
     item.year && item.year !== '—' ? item.year : null,
     !isSeriesLike && item.duration && item.duration !== '—' ? formatDuration(item.duration) : null,
-    detail.seasons.length > 0
-      ? `T${selectedSeason} · ${seasonEpisodes.length} ep.`
+    isSeriesLike && seasonCount > 0
+      ? `${seasonCount} ${seasonCount === 1 ? 'temporada' : 'temporadas'}`
       : null,
-    'HD',
   ]
     .filter(Boolean)
     .join(' · ');

@@ -18,6 +18,8 @@ import { desktopApi, getAppVersion } from './services/tauri';
 import { isMandatoryUpdate } from './services/version';
 import { routeGlobalToast } from './services/playerNotice';
 import { resolveAccent, zoomFor } from './services/theme';
+import { loadSeasonEpisodes } from './services/stremio';
+import { mergeSeasonEpisodes } from './services/tmdbDetail';
 import { useAppStore } from './store/useAppStore';
 import { ForceUpdateGate } from './components/ForceUpdateGate';
 import { TitleBar } from './components/TitleBar';
@@ -433,6 +435,8 @@ export const App: React.FC = () => {
       chosen: StreamSource | null,
       ranked: StreamSource[],
       fromStart = false,
+      seasons: number[] = [],
+      tmdbTvId?: string,
     ) => {
       const saved = useAppStore.getState().activeBucket().watchProgress.find(
         (w) => w.itemId === item.id && (!episode || (w.season === episode.season && w.episode === episode.number)),
@@ -441,7 +445,7 @@ export const App: React.FC = () => {
         !fromStart && saved && saved.durationMs > 60_000 && saved.positionMs / saved.durationMs < 0.92
           ? saved.positionMs
           : 0;
-      setPlayerSession({ item, episode, allEpisodes, chosen, ranked, startPositionMs });
+      setPlayerSession({ item, episode, allEpisodes, chosen, ranked, startPositionMs, seasons, tmdbTvId });
       go('player');
     },
     [go],
@@ -647,6 +651,23 @@ export const App: React.FC = () => {
                 store.updatePlayback((p) => ({ ...p, nightMode: !p.nightMode }))
               }
               onSwitchSession={(next) => setPlayerSession(next)}
+              onLoadSeasonEpisodes={async (season) => {
+                const s = playerSession;
+                const seasons = Array.from(new Set([...(s.seasons || []), season])).sort((a, b) => a - b);
+                const detailLike = {
+                  item: s.item,
+                  tmdbTvId: s.tmdbTvId || (s.item as any).tmdbTvId,
+                  tmdbKind: (s.item as any).tmdbKind,
+                  tmdbId: (s.item as any).tmdbId,
+                  episodes: s.allEpisodes,
+                  seasons,
+                  related: [],
+                } as any;
+                const eps = await loadSeasonEpisodes(detailLike, season);
+                const merged = mergeSeasonEpisodes(s.allEpisodes, season, eps);
+                setPlayerSession((cur) => (cur ? { ...cur, allEpisodes: merged, seasons } : cur));
+                return merged.filter((e) => e.season === season);
+              }}
               onExit={() => {
                 setPlayerSession(null);
                 setPlayerExtNotice(null);

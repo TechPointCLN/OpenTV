@@ -458,16 +458,15 @@ private fun TvInfoBlock(item: MediaItem, seasonsCount: Int) {
 
         val isSeriesLike = seasonsCount > 0 || item.type == "series" || item.type == "anime"
         val meta = buildList {
-            if (item.score.isNotBlank() && item.score != "—") add("★ ${item.score}")
             if (item.year.isNotBlank() && item.year != "—") add(item.year)
             if (!isSeriesLike) {
                 val dur = formatDurationEs(item.duration)
                 if (dur.isNotBlank()) add(dur)
             }
-            if (seasonsCount > 0) add("$seasonsCount ${if (seasonsCount == 1) "temporada" else "temporadas"}")
+            if (isSeriesLike && seasonsCount > 0) add("$seasonsCount ${if (seasonsCount == 1) "temporada" else "temporadas"}")
         }
-        val displayGenres = remember(item.genres) { item.genres.map(::genreEs).filter { it.isNotBlank() }.distinct().take(4) }
-        // Meta + categorías debajo del título (misma disposición que en PC).
+        val displayGenres = remember(item.genres) { item.genres.map(::genreEs).filter { it.isNotBlank() }.distinct().take(3) }
+        // Meta + categorías debajo del título (máx. 3), sin resolución.
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             if (meta.isNotEmpty()) {
                 Text(
@@ -827,7 +826,7 @@ private fun TvSeasonButton(
  * and Back closes returning the focus to the button.
  */
 @Composable
-private fun TvSeasonSelect(
+internal fun TvSeasonSelect(
     seasons: List<Int>,
     selectedSeason: Int,
     buttonFocus: FocusRequester,
@@ -898,7 +897,7 @@ private val SeasonMenuRowHeight = 36.dp
 private val SeasonMenuMaxHeight = SeasonMenuRowHeight * 5 + 8.dp
 
 /** Waits for the node to be attached (a few frames at most) and focuses it. */
-private suspend fun FocusRequester.focusSoon(frames: Int = 4) {
+internal suspend fun FocusRequester.focusSoon(frames: Int = 4) {
     repeat(frames) {
         withFrameNanos { }
         val result: Any? = runCatching { requestFocus() }.getOrNull()
@@ -1104,7 +1103,7 @@ private fun TvEpisodeCard(
                 fontSize = 12.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = if (focused) OpenTvColors.Content else OpenTvColors.fg(0.851f),
-                maxLines = 2,
+                maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
             if (episode.runtimeMin > 0) {

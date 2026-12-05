@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+﻿import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Hls from 'hls.js';
 import {
   ArrowLeft,
@@ -23,7 +23,6 @@ import {
   VolumeX,
   ChevronsLeft,
   ChevronsRight,
-  ChevronDown,
   X,
 } from 'lucide-react';
 import type {
@@ -88,6 +87,7 @@ import {
   skipPromptAt,
 } from '../services/episodeFlow';
 import { EpisodeThumb } from '../components/EpisodeThumb';
+import { LiveSelect } from '../components/LiveSelect';
 import { episodeTitle } from '../services/episodeDisplay';
 import { SUBTITLE_PRESETS, SUBTITLE_SIZES, subtitlePresetOf, subtitleSizeIndex, subtitleTextStyle } from '../services/subtitleStyle';
 
@@ -95,6 +95,10 @@ export interface PlayerSession {
   item: MediaItem;
   episode: Episode | null;
   allEpisodes: Episode[];
+  /** All known season numbers (from detail metadata). */
+  seasons?: number[];
+  /** TMDB TV id (needed to lazy-load season episodes in the player). */
+  tmdbTvId?: string;
   /** `null` (and no `offlineUrl`) = search sources and auto-pick inside the player. */
   chosen: StreamSource | null;
   ranked: StreamSource[];
@@ -114,6 +118,7 @@ interface PlayerScreenProps {
   onUpdateSubtitleStyle: (fn: (cur: SubtitleStylePrefs) => SubtitleStylePrefs) => void;
   onToggleNightMode?: () => void;
   onSwitchSession: (next: PlayerSession) => void;
+  onLoadSeasonEpisodes?: (season: number) => Promise<Episode[]>;
   onExit: () => void;
   /** App-level info to show inside the player (pin, file drop, local subtitles). */
   externalNotice?: { id: number; text: string } | null;
@@ -263,6 +268,7 @@ export const PlayerScreen: React.FC<PlayerScreenProps> = ({
   onUpdateSubtitleStyle,
   onToggleNightMode,
   onSwitchSession,
+  onLoadSeasonEpisodes,
   onExit,
   externalNotice,
 }) => {
@@ -370,7 +376,7 @@ export const PlayerScreen: React.FC<PlayerScreenProps> = ({
   const [subsOpen, setSubsOpen] = useState<boolean>(false);
   const [episodesOpen, setEpisodesOpen] = useState<boolean>(false);
   const [epSeasonFilter, setEpSeasonFilter] = useState<number>(session.episode?.season || 1);
-  const [seasonMenuOpen, setSeasonMenuOpen] = useState(false);
+
   const [sourcesOpen, setSourcesOpen] = useState<boolean>(false);
 
   const [extSubs, setExtSubs] = useState<ExternalSubtitle[]>([]);
@@ -415,10 +421,27 @@ export const PlayerScreen: React.FC<PlayerScreenProps> = ({
   const { item, episode, offlineUrl } = session;
   const allEpisodes = useMemo(() => mergeEpisodes(session.allEpisodes, extraEpisodes), [extraEpisodes, session.allEpisodes]);
 
-  const seasons = useMemo(
-    () => Array.from(new Set(allEpisodes.map((e) => e.season))).sort((a, b) => a - b),
-    [allEpisodes],
-  );
+  const seasons = useMemo(() => {
+    const s = new Set<number>((session.seasons || []).filter((n) => Number.isFinite(n)));
+    for (const e of allEpisodes) s.add(e.season);
+    return Array.from(s).sort((a, b) => a - b);
+  }, [allEpisodes, session.seasons]);
+
+  // Load episodes for a season on demand (detail loads lazily; player may know seasons but not episodes).
+  useEffect(() => {
+    if (!episodesOpen || !onLoadSeasonEpisodes) return;
+    if (allEpisodes.some((e) => e.season === epSeasonFilter)) return;
+    let alive = true;
+    void onLoadSeasonEpisodes(epSeasonFilter)
+      .then((eps) => {
+        if (!alive || !eps?.length) return;
+        setExtraEpisodes((prev) => mergeEpisodes(prev, eps));
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [episodesOpen, epSeasonFilter, allEpisodes, onLoadSeasonEpisodes]);
 
   // By (season, number), so it also crosses into a lazily loaded next season.
   const nextEpisode = useMemo(() => nextEpisodeAfter(allEpisodes, episode), [allEpisodes, episode]);
@@ -469,7 +492,8 @@ export const PlayerScreen: React.FC<PlayerScreenProps> = ({
     setEndedEvent(false);
     skipLookupRef.current = '';
     preloadingNextRef.current = '';
-  }, [session]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- reset only on real playback switches, not when the session is enriched with lazy-loaded episodes.
+  }, [session.item.id, session.episode?.id, session.episode?.season, session.episode?.number, session.chosen?.id, session.offlineUrl]);
 
   // The player's episode list ends here (seasons load lazily in the detail): fetch the rest of
   // this season and the next one so "Siguiente episodio" also crosses a season boundary.
@@ -485,7 +509,8 @@ export const PlayerScreen: React.FC<PlayerScreenProps> = ({
     return () => {
       alive = false;
     };
-  }, [session]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- reset only on real episode switches, not when session is enriched with lazy-loaded episodes.
+  }, [session.item.id, session.episode?.id, session.episode?.season, session.episode?.number]);
 
   // In-player source search: Stremio + JS plugins arrive progressively, the auto-pick waits a
   // bounded time for direct streams, and anything arriving later joins the picker/fallbacks.
@@ -550,19 +575,33 @@ export const PlayerScreen: React.FC<PlayerScreenProps> = ({
     };
   }, [session]);
 
-  // Sync player volume with OS system volume (desktop/Tauri).
+  // Sync player volume with OS system volume (desktop/Tauri), including external system changes.
+  const volumeRef = useRef(volume);
+  volumeRef.current = volume;
+  const mutedRef = useRef(muted);
+  mutedRef.current = muted;
   useEffect(() => {
     let alive = true;
-    void desktopApi.systemVolume('get').then((r: any) => {
-      if (!alive) return;
-      const v = typeof r?.volume === 'number' ? r.volume : typeof r?.level === 'number' ? r.level : null;
-      if (v !== null) {
-        systemVolRef.current = true;
-        setVolume(Math.max(0, Math.min(1, v)));
-      }
-      if (typeof r?.muted === 'boolean') setMuted(r.muted);
-    }).catch(() => {});
-    return () => { alive = false; };
+    const tick = async () => {
+      try {
+        const r: any = await desktopApi.systemVolume('get');
+        if (!alive) return;
+        const v = typeof r?.volume === 'number' ? r.volume : typeof r?.level === 'number' ? r.level : null;
+        if (typeof v === 'number' && !Number.isNaN(v)) {
+          systemVolRef.current = true;
+          const nv = Math.max(0, Math.min(1, v));
+          if (Math.abs(nv - volumeRef.current) > 0.01) setVolume(nv);
+        }
+        if (typeof r?.muted === 'boolean') {
+          systemVolRef.current = true;
+          const nm = Boolean(r.muted);
+          if (nm !== mutedRef.current) setMuted(nm);
+        }
+      } catch {}
+    };
+    void tick();
+    const id = window.setInterval(() => { void tick(); }, 1000);
+    return () => { alive = false; window.clearInterval(id); };
   }, []);
 
   const applyVolume = useCallback((next: number, nextMuted?: boolean) => {
@@ -2332,7 +2371,7 @@ export const PlayerScreen: React.FC<PlayerScreenProps> = ({
       {/* Top HUD (`vod-topbar`: round back + bold title) */}
       <div
         className={`absolute inset-x-0 top-0 z-20 flex items-center justify-between bg-gradient-to-b from-black/75 via-black/35 to-transparent px-8 pt-6 pb-14 transition-opacity duration-200 ${
-          showHud ? 'opacity-100' : 'pointer-events-none opacity-0'
+          showHud && (started || Boolean(offlineUrl)) ? 'opacity-100' : 'pointer-events-none opacity-0'
         }`}
       >
         <div className="flex min-w-0 items-center gap-4">
@@ -2471,11 +2510,14 @@ export const PlayerScreen: React.FC<PlayerScreenProps> = ({
                 setEpisodesOpen(false);
               }}
               title="Subtítulos (C)"
-              className={`flex h-11 w-11 items-center justify-center rounded-full transition hover:bg-white/14 cursor-pointer ${
-                activeSubId !== 'off' ? 'bg-white/18 text-white' : 'text-white/90'
+              className={`relative flex h-11 w-11 items-center justify-center rounded-full transition hover:bg-white/14 cursor-pointer ${
+                subsOpen ? 'bg-white/18 text-white' : 'text-white/90'
               }`}
             >
               <Captions className="h-5 w-5" />
+              {activeSubId !== 'off' && !subsOpen && (
+                <span className="absolute right-2 bottom-2 h-1.5 w-1.5 rounded-full" style={{ backgroundColor: 'var(--ot-accent)' }} />
+              )}
             </button>
 
             {allEpisodes.length > 0 && (
@@ -2796,69 +2838,40 @@ export const PlayerScreen: React.FC<PlayerScreenProps> = ({
         </div>
       )}
 
-      {/* Right side-menu episodes panel (same layout as Android TV): season select + episode rows with real thumbs. */}
+      {/* Side menu de episodios (PC): minimalista, temporada como select. */}
       {episodesOpen && allEpisodes.length > 0 && (
-        <div className="ot-fade-up absolute top-0 right-0 bottom-0 z-40 flex w-[430px] flex-col border-l border-white/10 bg-[#101014]/[0.97] shadow-[-30px_0_80px_rgba(0,0,0,0.55)]">
-          <div className="flex items-start justify-between gap-3 px-6 pt-7 pb-3">
-            <div className="min-w-0">
-              <h3 className="line-clamp-2 font-display text-[22px] leading-tight font-bold text-white">{item.title}</h3>
-              <p className="mt-1 text-[13px] text-white/55">
-                Temporada {epSeasonFilter}
-                {allEpisodes.filter((e) => e.season === epSeasonFilter).length > 0
-                  ? ` · ${allEpisodes.filter((e) => e.season === epSeasonFilter).length} episodios`
-                  : ''}
+        <div className="ot-fade-up absolute top-0 right-0 bottom-0 z-40 flex w-[400px] flex-col bg-[#101012] shadow-[-20px_0_60px_rgba(0,0,0,0.45)]">
+          <div className="flex items-center justify-between px-5 pt-5 pb-4">
+            <div>
+              <h3 className="text-[18px] font-semibold tracking-[-0.01em] text-white">Episodios</h3>
+              <p className="mt-1 text-[12px] text-white/45">
+                {allEpisodes.filter((e) => e.season === epSeasonFilter).length} episodios
               </p>
             </div>
             <button
               type="button"
-              onClick={() => { setEpisodesOpen(false); setSeasonMenuOpen(false); }}
-              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-white/10 bg-white/[0.08] text-white hover:bg-white/18 cursor-pointer"
+              onClick={() => setEpisodesOpen(false)}
+              className="flex h-8 w-8 items-center justify-center rounded-md text-white/55 transition hover:bg-white/[0.07] hover:text-white cursor-pointer"
+              aria-label="Cerrar"
             >
               <X className="h-4 w-4" />
             </button>
           </div>
 
           {seasons.length > 1 && (
-            <div className="relative px-6 pb-3">
-              <button
-                type="button"
-                onClick={() => setSeasonMenuOpen((v) => !v)}
-                className="flex h-10 w-full items-center justify-between rounded-xl border border-white/14 bg-white/[0.06] px-4 text-[14px] font-semibold text-white hover:bg-white/[0.1] cursor-pointer"
-              >
-                <span>Temporada {epSeasonFilter}</span>
-                <ChevronDown className={`h-4 w-4 text-white/70 transition ${seasonMenuOpen ? 'rotate-180' : ''}`} />
-              </button>
-              {seasonMenuOpen && (
-                <div className="absolute left-6 right-6 top-[calc(100%-4px)] z-20 overflow-hidden rounded-xl border border-white/12 bg-[#1b1b20] shadow-[0_18px_50px_rgba(0,0,0,0.55)]">
-                  <div className="max-h-[200px] overflow-y-auto py-1">
-                    {seasons.map((s) => {
-                      const selected = s === epSeasonFilter;
-                      return (
-                        <button
-                          key={s}
-                          type="button"
-                          onClick={() => { setEpSeasonFilter(s); setSeasonMenuOpen(false); }}
-                          className={`flex w-full items-center gap-2.5 px-3 py-2.5 text-left text-[14px] transition cursor-pointer ${
-                            selected ? 'bg-white/[0.1] text-white font-semibold' : 'text-white/75 hover:bg-white/[0.07]'
-                          }`}
-                        >
-                          <span
-                            className="h-4 w-[3px] shrink-0 rounded-full"
-                            style={{ backgroundColor: selected ? 'var(--ot-accent)' : 'transparent' }}
-                          />
-                          <span className="min-w-0 flex-1 truncate">Temporada {s}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
+            <div className="px-5 pb-3">
+              <LiveSelect
+                ariaLabel="Temporada"
+                value={String(epSeasonFilter)}
+                options={seasons.map((s) => ({ value: String(s), label: `Temporada ${s}` }))}
+                onChange={(v) => setEpSeasonFilter(Number(v))}
+              />
             </div>
           )}
 
-          <div className="mx-6 h-px bg-white/10" />
+          <div className="mx-5 h-px bg-white/[0.07]" />
 
-          <div className="ot-scroll flex-1 space-y-1 overflow-y-auto px-3 py-3">
+          <div className="ot-scroll flex-1 overflow-y-auto px-3 py-2">
             {allEpisodes
               .filter((e) => e.season === epSeasonFilter)
               .map((ep) => {
@@ -2871,45 +2884,36 @@ export const PlayerScreen: React.FC<PlayerScreenProps> = ({
                     type="button"
                     onClick={() => {
                       setEpisodesOpen(false);
-                      setSeasonMenuOpen(false);
                       if (current) return;
                       onSwitchSession({ item, episode: ep, allEpisodes, chosen: null, ranked: [] });
                     }}
-                    className={`group flex w-full items-center gap-3 rounded-[10px] border px-2 py-2 text-left transition cursor-pointer ${
-                      current
-                        ? 'border-white/10 bg-white/[0.06]'
-                        : 'border-transparent hover:bg-white/[0.07]'
+                    className={`group flex w-full items-center gap-3.5 rounded-xl px-2.5 py-2.5 text-left transition cursor-pointer ${
+                      current ? 'bg-white/[0.06]' : 'hover:bg-white/[0.04]'
                     }`}
                   >
-                    <div className="relative aspect-video w-[112px] shrink-0 overflow-hidden rounded-[7px] bg-[#161618]">
+                    <div className="relative aspect-video w-[132px] shrink-0 overflow-hidden rounded-md bg-[#18181b] ring-1 ring-white/[0.06]">
                       <EpisodeThumb
                         src={thumb}
                         fallbackSrc={fallbackThumb}
-                        label={`T${ep.season} · E${ep.number}`}
-                        imgClassName="transition duration-300 group-hover:scale-[1.03]"
+                        label={`E${ep.number}`}
+                        imgClassName="transition duration-300 group-hover:scale-[1.02]"
                       />
                       {current && (
-                        <div className="absolute inset-0 flex items-center justify-center bg-black/45">
+                        <div className="absolute inset-0 flex items-center justify-center bg-black/35">
                           <Play className="h-5 w-5 fill-current text-white" />
                         </div>
                       )}
                     </div>
-                    <div className="min-w-0 flex-1">
-                      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                        <span className={`text-[11px] font-bold tracking-[0.02em] ${current ? 'text-[var(--ot-accent)]' : 'text-white/55'}`}>
-                          T{ep.season} · E{ep.number}
-                        </span>
-                        {ep.runtimeMin ? <span className="text-[11px] text-white/40">{ep.runtimeMin} min</span> : null}
-                        {current && (
-                          <span className="inline-flex items-center gap-1 text-[10px] font-bold" style={{ color: 'var(--ot-accent)' }}>
-                            <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: 'var(--ot-accent)' }} />
-                            Viendo
-                          </span>
-                        )}
+                    <div className="min-w-0 flex-1 py-1">
+                      <div className={`text-[12px] ${current ? 'font-semibold text-[var(--ot-accent)]' : 'font-medium text-white/45'}`}>
+                        E{String(ep.number).padStart(2, '0')}{ep.runtimeMin ? ` - ${ep.runtimeMin} min` : ''}
                       </div>
-                      <div className={`mt-1 line-clamp-2 text-[14px] leading-[1.25] ${current ? 'font-semibold text-[var(--ot-accent)]' : 'font-medium text-white'}`}>
+                      <div className={`mt-1 line-clamp-2 text-[15px] leading-[1.35] ${current ? 'font-semibold text-white' : 'font-medium text-white/88'}`}>
                         {episodeTitle(ep)}
                       </div>
+                    </div>
+                    <div className="flex w-4 shrink-0 justify-center">
+                      {current && <span className="h-2 w-2 rounded-full" style={{ backgroundColor: 'var(--ot-accent)' }} />}
                     </div>
                   </button>
                 );
