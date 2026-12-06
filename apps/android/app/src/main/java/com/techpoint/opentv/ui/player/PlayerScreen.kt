@@ -196,9 +196,8 @@ fun VodPlayerScreen(
     val positionMs by remember(player) {
         player.state.map { it.positionMs }.distinctUntilChanged()
     }.collectAsState(initial = player.state.value.positionMs)
-    // Episodes of this/the next season loaded here when the route's list ends at this episode
-    // (the detail loads seasons lazily), so "Siguiente episodio" also crosses a season boundary.
-    var extraEpisodes by remember(item.id, episode?.id) { mutableStateOf<List<Episode>>(emptyList()) }
+    // Episodes of lazily-loaded seasons cached for this series across drawer opens and episode switches.
+    var extraEpisodes by remember(item.id) { mutableStateOf<List<Episode>>(emptyList()) }
     val effectiveNext = remember(nextEpisode, extraEpisodes, episode, allEpisodes) {
         nextEpisode ?: EpisodeFlow.nextEpisodeAfter(allEpisodes + extraEpisodes, episode)
     }
@@ -1199,7 +1198,7 @@ fun VodPlayerScreen(
 
         // In-player Episodes Quick-Switch Drawer
         if (showEpisodesSheet && (allEpisodes.isNotEmpty() || knownSeasons.isNotEmpty())) {
-            var extraEpisodes by remember { mutableStateOf<List<Episode>>(emptyList()) }
+            var loadingDrawerSeason by remember { mutableStateOf(false) }
             val mergedEpisodes = remember(allEpisodes, extraEpisodes) {
                 (allEpisodes + extraEpisodes).distinctBy { it.id }.sortedWith(compareBy({ it.season }, { it.number }))
             }
@@ -1212,14 +1211,22 @@ fun VodPlayerScreen(
             }
             LaunchedEffect(showEpisodesSheet, epDrawerSeason, mergedEpisodes) {
                 if (!showEpisodesSheet) return@LaunchedEffect
-                if (mergedEpisodes.any { it.season == epDrawerSeason }) return@LaunchedEffect
+                if (mergedEpisodes.any { it.season == epDrawerSeason }) {
+                    loadingDrawerSeason = false
+                    return@LaunchedEffect
+                }
+                loadingDrawerSeason = true
                 val loaded = runCatching { stremio.loadSeasonEpisodes(item, epDrawerSeason) }.getOrDefault(emptyList())
                 if (loaded.isNotEmpty()) extraEpisodes = (extraEpisodes + loaded).distinctBy { it.id }
+                loadingDrawerSeason = false
             }
             val focusIdx = remember(seasonEps, episode) {
                 seasonEps.indexOfFirst { episode?.season == it.season && episode.number == it.number }
             }
             val epListState = rememberLazyListState(initialFirstVisibleItemIndex = focusIdx.coerceAtLeast(0))
+            LaunchedEffect(epDrawerSeason) {
+                epListState.scrollToItem(focusIdx.coerceAtLeast(0))
+            }
             Box(
                 contentAlignment = Alignment.CenterEnd,
                 modifier = Modifier
@@ -1235,6 +1242,7 @@ fun VodPlayerScreen(
                         .fillMaxHeight()
                         .clip(panelShape)
                         .background(Color(0xFF101012))
+                        .border(1.dp, Color(0x1CFFFFFF), panelShape)
                         .pointerInput(Unit) { detectTapGestures { } },
                 ) {
                     Row(
@@ -1251,9 +1259,10 @@ fun VodPlayerScreen(
                                 color = OpenTvColors.Content,
                             )
                             Text(
-                                text = "${seasonEps.size} episodios",
+                                text = if (loadingDrawerSeason && seasonEps.isEmpty()) "Cargando episodios…" else "${seasonEps.size} episodios",
                                 fontSize = 12.sp,
                                 color = OpenTvColors.TextMuted,
+                                style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum"),
                                 modifier = Modifier.padding(top = 3.dp),
                             )
                         }
@@ -1281,7 +1290,18 @@ fun VodPlayerScreen(
                             .background(OpenTvColors.fg(0.07f)),
                     )
 
-                    LazyColumn(
+                    if (loadingDrawerSeason && seasonEps.isEmpty()) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier.fillMaxSize(),
+                        ) {
+                            CircularProgressIndicator(
+                                color = ui.accent.color,
+                                strokeWidth = 2.5.dp,
+                                modifier = Modifier.size(28.dp),
+                            )
+                        }
+                    } else LazyColumn(
                         state = epListState,
                         contentPadding = PaddingValues(start = 12.dp, end = 16.dp, top = 10.dp, bottom = 20.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -1547,7 +1567,7 @@ private fun PlayerLoadingScreen(
             )
             if (episode != null) {
                 Text(
-                    text = "T${episode.season}┬ÀE${episode.number}" + if (episode.title.isNotBlank()) " ┬À ${episode.title}" else "",
+                    text = "T${episode.season}·E${episode.number}" + if (episode.title.isNotBlank()) " · ${episode.title}" else "",
                     color = Color(0xB3FFFFFF),
                     fontSize = 14.sp,
                     maxLines = 1,
@@ -1561,7 +1581,7 @@ private fun PlayerLoadingScreen(
         }
         if (ui.isTv) {
             Text(
-                text = "Pulsa Atr├ís para cancelar",
+                text = "Pulsa Atrás para cancelar",
                 color = Color(0x66FFFFFF),
                 fontSize = 11.sp,
                 modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 28.dp),
@@ -1573,7 +1593,7 @@ private fun PlayerLoadingScreen(
 /** Player loading screen shown while the title's detail/episode is still being resolved. */
 @Composable
 fun PlayerPreparingScreen(item: MediaItem) {
-    PlayerLoadingScreen(item = item, episode = null, status = "Preparando el videoÔÇª")
+    PlayerLoadingScreen(item = item, episode = null, status = "Preparando el video…")
 }
 
 /** Pill action button matching the `-10s` / `+10s` round transport buttons in the dark player HUD. */

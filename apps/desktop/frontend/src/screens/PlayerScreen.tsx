@@ -410,6 +410,7 @@ export const PlayerScreen: React.FC<PlayerScreenProps> = ({
   const skipLookupRef = useRef<string>('');
   // Episodes of the current/next season loaded here when the session's list ends (lazy seasons).
   const [extraEpisodes, setExtraEpisodes] = useState<Episode[]>([]);
+  const [loadingEpSeason, setLoadingEpSeason] = useState<boolean>(false);
   /** `ended` event of the <video>; cleared on play/seek. */
   const [endedEvent, setEndedEvent] = useState<boolean>(false);
   const endButtonsRef = useRef<Array<HTMLButtonElement | null>>([]);
@@ -429,15 +430,25 @@ export const PlayerScreen: React.FC<PlayerScreenProps> = ({
 
   // Load episodes for a season on demand (detail loads lazily; player may know seasons but not episodes).
   useEffect(() => {
-    if (!episodesOpen || !onLoadSeasonEpisodes) return;
-    if (allEpisodes.some((e) => e.season === epSeasonFilter)) return;
+    if (!episodesOpen || !onLoadSeasonEpisodes) {
+      setLoadingEpSeason(false);
+      return;
+    }
+    if (allEpisodes.some((e) => e.season === epSeasonFilter)) {
+      setLoadingEpSeason(false);
+      return;
+    }
     let alive = true;
+    setLoadingEpSeason(true);
     void onLoadSeasonEpisodes(epSeasonFilter)
       .then((eps) => {
         if (!alive || !eps?.length) return;
         setExtraEpisodes((prev) => mergeEpisodes(prev, eps));
       })
-      .catch(() => {});
+      .catch(() => {})
+      .finally(() => {
+        if (alive) setLoadingEpSeason(false);
+      });
     return () => {
       alive = false;
     };
@@ -573,7 +584,8 @@ export const PlayerScreen: React.FC<PlayerScreenProps> = ({
       unsubscribe();
       if (timer) clearInterval(timer);
     };
-  }, [session]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- run only on real playback switches, not when the session is enriched with lazy-loaded episodes.
+  }, [session.item.id, session.episode?.id, session.episode?.season, session.episode?.number, session.chosen?.id, session.offlineUrl]);
 
   // Sync player volume with OS system volume (desktop/Tauri), including external system changes.
   const volumeRef = useRef(volume);
@@ -1476,11 +1488,27 @@ export const PlayerScreen: React.FC<PlayerScreenProps> = ({
     // Reuse preloaded ranked sources from the last 2 minutes for an instant jump (0 s search).
     const cached = preloadedNextRef.current;
     if (cached && cached.episodeId === nextEpisode.id && cached.ranked.length > 0) {
-      onSwitchSession({ item, episode: nextEpisode, allEpisodes, chosen: cached.chosen, ranked: cached.ranked });
+      onSwitchSession({
+        item,
+        episode: nextEpisode,
+        allEpisodes,
+        chosen: cached.chosen,
+        ranked: cached.ranked,
+        seasons: session.seasons,
+        tmdbTvId: session.tmdbTvId,
+      });
       return;
     }
-    onSwitchSession({ item, episode: nextEpisode, allEpisodes, chosen: null, ranked: [] });
-  }, [allEpisodes, item, nextEpisode, onSwitchSession]);
+    onSwitchSession({
+      item,
+      episode: nextEpisode,
+      allEpisodes,
+      chosen: null,
+      ranked: [],
+      seasons: session.seasons,
+      tmdbTvId: session.tmdbTvId,
+    });
+  }, [allEpisodes, item, nextEpisode, onSwitchSession, session.seasons, session.tmdbTvId]);
 
   const effectiveDuration = useMemo(() => {
     if (probedDuration > 0) return probedDuration;
@@ -2840,12 +2868,14 @@ export const PlayerScreen: React.FC<PlayerScreenProps> = ({
 
       {/* Side menu de episodios (PC): minimalista, temporada como select. */}
       {episodesOpen && allEpisodes.length > 0 && (
-        <div className="ot-fade-up absolute top-0 right-0 bottom-0 z-40 flex w-[400px] flex-col bg-[#101012] shadow-[-20px_0_60px_rgba(0,0,0,0.45)]">
+        <div className="ot-fade-up absolute top-0 right-0 bottom-0 z-40 flex w-[400px] flex-col border-l border-white/[0.10] bg-[#101012] shadow-[-20px_0_60px_rgba(0,0,0,0.45)]">
           <div className="flex items-center justify-between px-5 pt-5 pb-4">
             <div>
               <h3 className="text-[18px] font-semibold tracking-[-0.01em] text-white">Episodios</h3>
-              <p className="mt-1 text-[12px] text-white/45">
-                {allEpisodes.filter((e) => e.season === epSeasonFilter).length} episodios
+              <p className="mt-1 text-[12px] text-white/45 tabular-nums">
+                {loadingEpSeason && allEpisodes.every((e) => e.season !== epSeasonFilter)
+                  ? 'Cargando episodios…'
+                  : `${allEpisodes.filter((e) => e.season === epSeasonFilter).length} episodios`}
               </p>
             </div>
             <button
@@ -2872,6 +2902,14 @@ export const PlayerScreen: React.FC<PlayerScreenProps> = ({
           <div className="mx-5 h-px bg-white/[0.07]" />
 
           <div className="ot-scroll flex-1 overflow-y-auto px-3 py-2">
+            {loadingEpSeason && allEpisodes.every((e) => e.season !== epSeasonFilter) && (
+              <div className="flex items-center justify-center py-12">
+                <div
+                  style={{ borderTopColor: 'var(--ot-accent)' }}
+                  className="h-6 w-6 animate-spin rounded-full border-2 border-white/15"
+                />
+              </div>
+            )}
             {allEpisodes
               .filter((e) => e.season === epSeasonFilter)
               .map((ep) => {
@@ -2885,7 +2923,15 @@ export const PlayerScreen: React.FC<PlayerScreenProps> = ({
                     onClick={() => {
                       setEpisodesOpen(false);
                       if (current) return;
-                      onSwitchSession({ item, episode: ep, allEpisodes, chosen: null, ranked: [] });
+                      onSwitchSession({
+                        item,
+                        episode: ep,
+                        allEpisodes,
+                        chosen: null,
+                        ranked: [],
+                        seasons: session.seasons,
+                        tmdbTvId: session.tmdbTvId,
+                      });
                     }}
                     className={`group flex w-full items-center gap-3.5 rounded-xl px-2.5 py-2.5 text-left transition cursor-pointer ${
                       current ? 'bg-white/[0.06]' : 'hover:bg-white/[0.04]'

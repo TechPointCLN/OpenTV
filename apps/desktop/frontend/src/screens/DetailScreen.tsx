@@ -188,7 +188,7 @@ export const DetailScreen: React.FC<DetailScreenProps> = ({
   const lite = isLiteMode();
   // Lite mode skips the big backdrop: the title opens with text only.
   const artSrc = useMemo(
-    () => (lite ? '' : resizedImageUrl(item.backdrop || item.poster, 1600)),
+    () => (lite ? '' : resizedImageUrl(item.backdrop || item.poster, 1280)),
     [item.backdrop, item.poster, lite],
   );
   // Same width as the poster cards, so the file is usually already in the browser cache.
@@ -459,7 +459,7 @@ export const DetailScreen: React.FC<DetailScreenProps> = ({
           <div className="flex flex-wrap items-center gap-3">
             <h1 className={`font-display font-bold tracking-[-0.025em] text-fg ${titleClass}`}>{item.title}</h1>
             {item.score && !/^[\s—–-]*$/.test(item.score) && (
-              <span className="inline-flex items-center rounded-full bg-white/[0.13] px-3 py-1 text-[13.5px] font-bold text-fg backdrop-blur-[8px] light:bg-fg/[0.09]">
+              <span className="inline-flex items-center rounded-full bg-white/[0.13] px-3 py-1 text-[13.5px] font-bold text-fg light:bg-fg/[0.09]">
                 ★ {item.score}
               </span>
             )}
@@ -467,11 +467,11 @@ export const DetailScreen: React.FC<DetailScreenProps> = ({
 
           {/* Inline meta + translated genre chips (`detail.js:254-258`) */}
           <div className="flex flex-wrap items-center gap-2">
-            <span className="mr-1 text-[14.5px] font-medium text-fg/70">{metaLine}</span>
+            <span className="mr-1 text-[14.5px] font-medium text-fg/70 tabular-nums">{metaLine}</span>
             {genres.map((g) => (
               <span
                 key={g}
-                className="rounded-full bg-white/[0.12] px-3 py-0.5 text-[12.5px] text-fg/90 backdrop-blur-[8px] light:bg-fg/[0.08] light:text-fg"
+                className="rounded-full bg-white/[0.12] px-3 py-0.5 text-[12.5px] text-fg/90 light:bg-fg/[0.08] light:text-fg"
               >
                 {g}
               </span>
@@ -567,7 +567,7 @@ export const DetailScreen: React.FC<DetailScreenProps> = ({
               <button
                 type="button"
                 onClick={() => triggerPlay(defaultEpisode, true)}
-                className="flex h-[48px] items-center gap-2.5 rounded-[10px] bg-white/[0.15] px-5 text-[14.5px] font-semibold text-fg backdrop-blur-[8px] transition duration-150 hover:-translate-y-0.5 hover:bg-white/[0.25] light:bg-fg/[0.10] light:hover:bg-fg/[0.18] cursor-pointer"
+                className="flex h-[48px] items-center gap-2.5 rounded-[10px] bg-white/[0.15] px-5 text-[14.5px] font-semibold text-fg transition duration-150 hover:-translate-y-0.5 hover:bg-white/[0.25] light:bg-fg/[0.10] light:hover:bg-fg/[0.18] cursor-pointer"
               >
                 <ListFilter className="h-4 w-4" />
                 <span>Cambiar fuentes</span>
@@ -583,7 +583,7 @@ export const DetailScreen: React.FC<DetailScreenProps> = ({
             type="button"
             onClick={() => onToggleFavorite(item)}
             title={isFavorite ? 'Quitar de favoritos' : 'Añadir a favoritos'}
-            className={`flex h-[48px] w-[48px] items-center justify-center rounded-full backdrop-blur-[8px] transition duration-150 hover:-translate-y-0.5 cursor-pointer ${
+            className={`flex h-[48px] w-[48px] items-center justify-center rounded-full transition duration-150 hover:-translate-y-0.5 cursor-pointer ${
               isFavorite
                 ? 'bg-white/[0.28] text-fg light:bg-fg/[0.20]'
                 : 'bg-white/[0.15] text-fg hover:bg-white/[0.25] light:bg-fg/[0.10] light:hover:bg-fg/[0.18]'
@@ -597,7 +597,7 @@ export const DetailScreen: React.FC<DetailScreenProps> = ({
             type="button"
             onClick={() => onToggleMyList(item)}
             title={inMyList ? 'Quitar de Mi lista' : 'Añadir a Mi lista'}
-            className={`flex h-[48px] w-[48px] items-center justify-center rounded-full backdrop-blur-[8px] transition duration-150 hover:-translate-y-0.5 cursor-pointer ${
+            className={`flex h-[48px] w-[48px] items-center justify-center rounded-full transition duration-150 hover:-translate-y-0.5 cursor-pointer ${
               inMyList
                 ? 'bg-white/[0.28] text-fg light:bg-fg/[0.20]'
                 : 'bg-white/[0.15] text-fg hover:bg-white/[0.25] light:bg-fg/[0.10] light:hover:bg-fg/[0.18]'
@@ -612,7 +612,7 @@ export const DetailScreen: React.FC<DetailScreenProps> = ({
               type="button"
               onClick={() => void triggerDownload(defaultEpisode)}
               title="Descargar para ver sin conexión"
-              className="flex h-[48px] w-[48px] items-center justify-center rounded-full bg-white/[0.15] text-fg backdrop-blur-[8px] transition duration-150 hover:-translate-y-0.5 hover:bg-white/[0.25] light:bg-fg/[0.10] light:hover:bg-fg/[0.18] cursor-pointer"
+              className="flex h-[48px] w-[48px] items-center justify-center rounded-full bg-white/[0.15] text-fg transition duration-150 hover:-translate-y-0.5 hover:bg-white/[0.25] light:bg-fg/[0.10] light:hover:bg-fg/[0.18] cursor-pointer"
             >
               <Download className="h-5 w-5" />
             </button>
@@ -747,8 +747,8 @@ export const DetailScreen: React.FC<DetailScreenProps> = ({
                       </div>
                     );
                   }
-                  const thumb = resizedImageUrl(ep.thumbnail, 440);
-                  const fallbackThumb = resizedImageUrl(item.backdrop || item.poster, 440);
+                  const thumb = resizedImageUrl(ep.thumbnail, 340);
+                  const fallbackThumb = resizedImageUrl(item.backdrop || item.poster, 340);
                   return (
                     <div
                       key={ep.id}
@@ -763,6 +763,10 @@ export const DetailScreen: React.FC<DetailScreenProps> = ({
                           fallbackSrc={fallbackThumb}
                           label={`T${ep.season} · E${ep.number}`}
                           imgClassName="transition duration-300 group-hover:scale-[1.03]"
+                        />
+                        <div
+                          className="pointer-events-none absolute inset-0"
+                          style={{ background: 'linear-gradient(to top, rgba(0,0,0,0.52), rgba(0,0,0,0) 45%)' }}
                         />
                         {resumeBadge && (
                           <span className="absolute top-2 left-2 z-10 rounded-md bg-black/80 px-2 py-0.5 text-[11.5px] font-bold text-white">
@@ -873,7 +877,7 @@ export const DetailScreen: React.FC<DetailScreenProps> = ({
           onSelect={(src) => {
             setPickerOpen(false);
             stopWatching();
-            onPlayStream(item, pickerEp, detail.episodes, src, sources, false);
+            onPlayStream(item, pickerEp, detail.episodes, src, sources, false, detail.seasons, detail.tmdbTvId);
           }}
           onClose={() => {
             setPickerOpen(false);

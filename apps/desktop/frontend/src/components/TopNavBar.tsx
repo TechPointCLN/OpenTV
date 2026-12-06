@@ -117,7 +117,7 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
             onClick={onOpenSearch}
             title="Buscar (Ctrl+F)"
             aria-label="Buscar"
-            className="flex h-9 w-9 xl:h-10 xl:w-10 items-center justify-center rounded-full bg-white/[0.15] text-white backdrop-blur-[8px] transition duration-150 hover:bg-white/[0.25] light:bg-fg/[0.10] light:text-fg light:hover:bg-fg/[0.18] cursor-pointer"
+            className="flex h-9 w-9 xl:h-10 xl:w-10 items-center justify-center rounded-full bg-white/[0.15] text-white transition duration-150 hover:bg-white/[0.25] light:bg-fg/[0.10] light:text-fg light:hover:bg-fg/[0.18] cursor-pointer"
           >
             <Search className="h-[17px] w-[17px] xl:h-[18px] xl:w-[18px]" strokeWidth={2.1} />
           </button>

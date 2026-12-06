@@ -463,7 +463,52 @@ object SourceRanker {
             }
             .sortedByDescending { it.score }
         val ranked = if (isLowMemory) promoteDirectOnLowMemory(scored, prefs, caps) else scored
-        return if (split.kept.isNotEmpty()) ranked else ranked.take(FALLBACK_TORRENTS)
+        return if (split.kept.isNotEmpty()) capRankedSources(ranked, prefs) else ranked.take(FALLBACK_TORRENTS)
+    }
+
+    /** Max sources kept after ranking so multi-plugin searches stay fast and lean on TV and PC. */
+    const val MAX_RANKED_SOURCES = 40
+
+    /**
+     * Caps a ranked list to [maxTotal] while guaranteeing representation for the main useful
+     * languages (Latino, Castellano/Español, Inglés, and Japonés/Original for anime), preserving
+     * the exact ranked order.
+     */
+    fun capRankedSources(
+        ranked: List<StreamSource>,
+        prefs: SourcePrefs,
+        maxTotal: Int = MAX_RANKED_SOURCES,
+    ): List<StreamSource> {
+        if (ranked.size <= maxTotal) return ranked
+        val picked = BooleanArray(ranked.size)
+        var pickedCount = 0
+        fun takeMatching(limit: Int, pred: (StreamSource) -> Boolean) {
+            var n = 0
+            for (i in ranked.indices) {
+                if (n >= limit || pickedCount >= maxTotal) break
+                if (!picked[i] && pred(ranked[i])) {
+                    picked[i] = true
+                    pickedCount++
+                    n++
+                }
+            }
+        }
+        // Reserve slots per language so a flood of English torrents never hides Latino/Spanish/Japanese.
+        takeMatching(16) { "latino" in it.langs }
+        takeMatching(8) { "castellano" in it.langs || "es" in it.langs }
+        if (prefs.anime) {
+            takeMatching(10) { "ja" in it.langs || it.isOriginal }
+        } else {
+            takeMatching(10) { "en" in it.langs || it.isOriginal }
+        }
+        for (i in ranked.indices) {
+            if (pickedCount >= maxTotal) break
+            if (!picked[i]) {
+                picked[i] = true
+                pickedCount++
+            }
+        }
+        return ranked.filterIndexed { i, _ -> picked[i] }
     }
 
     /** Torrents with fewer known seeders than this are never listed (dead or near-dead swarms). */
@@ -606,7 +651,7 @@ object SourceRanker {
      * then generic Spanish, Spanish subtitles, original audio and anything else.
      */
     fun langTier(s: StreamSource, prefs: SourcePrefs): Int {
-        if (prefs.anime) return animeLangRank(s)
+        if (prefs.anime) return animeLangRank(s, prefs.langs.firstOrNull() ?: "latino")
         prefs.langs.forEachIndexed { idx, lang -> if (hasLang(s, lang)) return idx }
         val n = prefs.langs.size
         return when {
@@ -704,23 +749,25 @@ object SourceRanker {
     ): Double {
         var score = 0.0
 
-        // 1. Language: anime has its own order; everything else follows the viewer's audio list.
+        // 1. Language: decisive tier gap so a working source in the preferred language
+        // (Latino by default) always beats higher-seeder sources in other languages.
+        val primaryLang = prefs.langs.firstOrNull() ?: "latino"
         var langMatched = prefs.anime
-        if (prefs.anime) score += AnimeLangPoints[animeLangRank(s)]
+        if (prefs.anime) score += AnimeLangPoints[animeLangRank(s, primaryLang)]
         prefs.langs.forEachIndexed { idx, prefLang ->
             if (!langMatched && hasLang(s, prefLang)) {
-                score += (1000.0 - idx * 140.0)
+                score += (2200.0 - idx * 700.0).coerceAtLeast(400.0)
                 langMatched = true
                 return@forEachIndexed
             }
         }
         if (!langMatched) {
             if (("latino" in prefs.langs || "castellano" in prefs.langs) && "es" in s.langs) {
-                score += 780.0
+                score += 1350.0
             } else if (s.hasSubsEs) {
-                score += 220.0
+                score += 320.0
             } else if (s.isOriginal) {
-                score += 120.0
+                score += 160.0
             }
         }
 
@@ -814,25 +861,43 @@ object SourceRanker {
         if (isAnimeTitle(item)) prefs.copy(anime = true) else prefs
 
     /**
-     * Anime language order (owner rule, same as PC): original audio with Latin-American or Spain
-     * Spanish subtitles, then original with English subtitles, then a Latino dub, then a Spain dub,
-     * then original audio with no subtitles announced, then anything else.
+     * Anime language order (same as PC):
+     * - When the user picked "Original" as primary source language, original + Spanish subs wins,
+     *   then English subs, then Latino dub.
+     * - Otherwise (default: Latino, or Castellano/English), the user's preferred audio language
+     *   always comes FIRST, falling back to original + Spanish subs if no dub exists.
      */
-    fun animeLangRank(s: StreamSource): Int {
+    fun animeLangRank(s: StreamSource, primaryLang: String = "latino"): Int {
         val original = s.isOriginal || "ja" in s.langs
+        if (primaryLang == "original") {
+            return when {
+                original && ("latino" in s.subLangs || "es" in s.subLangs) -> 0
+                original && "en" in s.subLangs -> 1
+                "latino" in s.langs -> 2
+                "castellano" in s.langs || "es" in s.langs -> 3
+                original -> 4
+                else -> 5
+            }
+        }
+        val hasPrimary = when (primaryLang) {
+            "en" -> "en" in s.langs
+            "castellano" -> "castellano" in s.langs || "es" in s.langs
+            else -> primaryLang in s.langs
+        }
         return when {
-            original && ("latino" in s.subLangs || "es" in s.subLangs) -> 0
-            original && "en" in s.subLangs -> 1
-            "latino" in s.langs -> 2
-            "castellano" in s.langs || "es" in s.langs -> 3
+            hasPrimary -> 0
+            original && ("latino" in s.subLangs || "es" in s.subLangs) -> 1
+            original && "en" in s.subLangs -> 2
+            "latino" in s.langs || "castellano" in s.langs || "es" in s.langs -> 3
             original -> 4
             else -> 5
         }
     }
 
-    private val AnimeLangPoints = doubleArrayOf(1000.0, 860.0, 720.0, 580.0, 440.0, 120.0)
+    private val AnimeLangPoints = doubleArrayOf(2200.0, 1500.0, 1150.0, 950.0, 650.0, 150.0)
 
     fun hasLang(src: StreamSource, lang: String): Boolean {
+        if (lang == "original") return src.isOriginal || "ja" in src.langs || src.langs.isEmpty()
         if (lang == "en") return "en" in src.langs || src.isOriginal
         return lang in src.langs
     }

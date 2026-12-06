@@ -469,10 +469,16 @@ private fun TvRow(
 @Composable
 private fun rememberResizedModel(url: String, widthPx: Int): Any? {
     val ctx = LocalContext.current
-    val w = com.techpoint.opentv.ui.components.liteWidth(widthPx, LocalOpenTvUi.current.liteMode)
+    val ui = LocalOpenTvUi.current
+    // TV always uses the lean ~60% image width (same memory/decode speed as lite mode)
+    // while keeping hero and episode artwork visible in normal mode.
+    val w = com.techpoint.opentv.ui.components.liteWidth(widthPx, ui.liteMode || ui.isTv)
     return remember(url, w) {
         if (url.isBlank()) null
-        else ImageRequest.Builder(ctx).data(RustServiceBridge.resizedImageUrl(url, w) ?: url).build()
+        else ImageRequest.Builder(ctx)
+            .data(RustServiceBridge.resizedImageUrl(url, w) ?: url)
+            .size(w)
+            .build()
     }
 }
 
@@ -487,7 +493,7 @@ fun TvPosterCard(
     val ui = LocalOpenTvUi.current
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
-    val scale by animateFloatAsState(
+    val scaleState = animateFloatAsState(
         targetValue = if (focused) 1.08f else 1f,
         animationSpec = tween(durationMillis = 120),
         label = "posterScale",
@@ -507,8 +513,9 @@ fun TvPosterCard(
             .size(PosterW, PosterH)
             .zIndex(if (focused) 1f else 0f)
             .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
+                val s = scaleState.value
+                scaleX = s
+                scaleY = s
             }
             .focusRequester(fr)
             .onFocusChanged {
@@ -580,13 +587,13 @@ fun TvPosterCard(
                 )
             }
         }
-        // White frame marks the focused card (v1 selection ring).
+        // White frame marks the focused card (v1 selection ring); subtle 8% hairline when idle.
         Box(
             Modifier
                 .fillMaxSize()
                 .border(
                     width = if (focused) 2.dp else 1.dp,
-                    color = if (focused) Color.White else OpenTvColors.fg(0.059f),
+                    color = if (focused) Color.White else OpenTvColors.fg(0.08f),
                     shape = shape,
                 ),
         )
@@ -604,7 +611,7 @@ private fun TvContinueCard(
     val ui = LocalOpenTvUi.current
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
-    val scale by animateFloatAsState(
+    val scaleState = animateFloatAsState(
         targetValue = if (focused) 1.08f else 1f,
         animationSpec = tween(durationMillis = 120),
         label = "cwScale",
@@ -618,14 +625,16 @@ private fun TvContinueCard(
     if (rowMemory != null) {
         DisposableEffect(rowMemory, fr) { onDispose { if (rowMemory.last === fr) rowMemory.last = null } }
     }
+    val cwVignette = remember { Brush.verticalGradient(0.4f to Color.Transparent, 1f to Color(0xE6000000)) }
 
     Box(
         modifier = Modifier
             .size(186.dp, 104.5.dp)
             .zIndex(if (focused) 1f else 0f)
             .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
+                val s = scaleState.value
+                scaleX = s
+                scaleY = s
             }
             .focusRequester(fr)
             .onFocusChanged {
@@ -644,11 +653,7 @@ private fun TvContinueCard(
         if (model != null) {
             AsyncImage(model = model, contentDescription = entry.title, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
         }
-        Box(
-            Modifier
-                .fillMaxSize()
-                .background(Brush.verticalGradient(0.4f to Color.Transparent, 1f to Color(0xE6000000))),
-        )
+        Box(Modifier.fillMaxSize().background(cwVignette))
         if (!badge.isNullOrBlank()) {
             Box(
                 modifier = Modifier
@@ -688,7 +693,7 @@ private fun TvContinueCard(
         Box(
             Modifier
                 .fillMaxSize()
-                .border(if (focused) 2.dp else 1.dp, if (focused) Color.White else OpenTvColors.fg(0.059f), shape),
+                .border(if (focused) 2.dp else 1.dp, if (focused) Color.White else OpenTvColors.fg(0.08f), shape),
         )
     }
 }
@@ -738,28 +743,27 @@ private fun TvHero(
                     modifier = Modifier.fillMaxSize(),
                 )
             }
-            Box(
-                Modifier.fillMaxSize().background(
-                    Brush.horizontalGradient(
-                        0f to TvBg,
-                        0.22f to TvBg.copy(alpha = 0.86f),
-                        0.52f to TvBg.copy(alpha = 0.35f),
-                        0.72f to Color.Transparent,
-                    ),
-                ),
-            )
-            Box(
-                Modifier.fillMaxSize().background(
-                    Brush.verticalGradient(
-                        // Light top scrim for the top bar (which adds its own gradient).
-                        0f to TvBg.copy(alpha = 0.45f),
-                        0.2f to Color.Transparent,
-                        0.62f to Color.Transparent,
-                        0.84f to TvBg.copy(alpha = 0.7f),
-                        1f to TvBg,
-                    ),
-                ),
-            )
+            val heroBg = TvBg
+            val hScrim = remember(heroBg) {
+                Brush.horizontalGradient(
+                    0f to heroBg,
+                    0.22f to heroBg.copy(alpha = 0.86f),
+                    0.52f to heroBg.copy(alpha = 0.35f),
+                    0.72f to Color.Transparent,
+                )
+            }
+            val vScrim = remember(heroBg) {
+                Brush.verticalGradient(
+                    // Light top scrim for the top bar (which adds its own gradient).
+                    0f to heroBg.copy(alpha = 0.45f),
+                    0.2f to Color.Transparent,
+                    0.62f to Color.Transparent,
+                    0.84f to heroBg.copy(alpha = 0.7f),
+                    1f to heroBg,
+                )
+            }
+            Box(Modifier.fillMaxSize().background(hScrim))
+            Box(Modifier.fillMaxSize().background(vScrim))
         }
 
         Column(

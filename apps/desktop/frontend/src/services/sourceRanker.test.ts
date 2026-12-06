@@ -399,8 +399,9 @@ describe('torrent race keeps the promised language and subtitles', () => {
   });
 });
 
-describe('anime ranking (owner rule)', () => {
-  const prefs = { langs: ['latino', 'castellano'], quality: 'auto', exclude: [], minSeeds: 0, maxMovieGb: 0, maxEpisodeGb: 0, autoPlay: true, subsFrom: 'file' } as const;
+describe('anime ranking and source cap', () => {
+  const prefs = { langs: ['latino', 'castellano', 'en'], quality: 'auto', exclude: [], minSeeds: 0, maxMovieGb: 0, maxEpisodeGb: 0, autoPlay: true, subsFrom: 'file' } as const;
+  const origPrefs = { ...prefs, langs: ['original', 'latino', 'castellano', 'en'] } as const;
   const env = { measuredMbps: 50, apiMbps: 0 } as never;
   const t = (id: string, title: string) => ({ id, addonId: 't', addonName: 'T', infoHash: `${id}${'0'.repeat(39)}`, title: `${title}\n👤 200 💾 1.1 GB` });
   const sources = [
@@ -410,17 +411,35 @@ describe('anime ranking (owner rule)', () => {
     t('raw', 'Frieren - 01 1080p WEB-DL'),
   ];
 
-  it('prefers original audio with Spanish subtitles, then English subtitles, then a Latino dub', () => {
+  it('prefers Latino first by default even for anime, falling back to original with Spanish subs', () => {
     const ranked = rankSources(sources, { ...prefs, anime: true } as never, true, env, 24);
+    expect(ranked.map((s) => s.id)).toEqual(['lat', 'essub', 'ensub', 'raw']);
+  });
+
+  it('prefers original audio with Spanish subtitles when priority is set to Original', () => {
+    const ranked = rankSources(sources, { ...origPrefs, anime: true } as never, true, env, 24);
     expect(ranked.map((s) => s.id)).toEqual(['essub', 'ensub', 'lat', 'raw']);
   });
 
-  it('only anime titles use that order', () => {
+  it('only anime titles use anime order', () => {
     expect(forTitle(prefs as never, { isAnime: true }).anime).toBe(true);
     expect(forTitle(prefs as never, { id: 'kitsu:123' }).anime).toBe(true);
     expect(forTitle(prefs as never, { type: 'series', id: 'tt1' }).anime).toBeUndefined();
     const ranked = rankSources(sources, prefs as never, true, env, 24);
     expect(ranked[0].id).toBe('lat');
+  });
+
+  it('caps large source lists to 40 while preserving Latino, Spanish and English diversity', () => {
+    const many = [
+      ...Array.from({ length: 60 }, (_, i) => t(`en${i}`, `Movie 1080p WEB-DL English ${i}`)),
+      ...Array.from({ length: 5 }, (_, i) => t(`lat${i}`, `Movie 720p WEB-DL Latino ${i}`)),
+      ...Array.from({ length: 5 }, (_, i) => t(`es${i}`, `Movie 1080p WEB-DL Castellano ${i}`)),
+    ];
+    const ranked = rankSources(many, prefs as never, false, env, 120);
+    expect(ranked.length).toBe(40);
+    expect(ranked.slice(0, 5).every((s) => s.langs.includes('latino'))).toBe(true);
+    expect(ranked.some((s) => s.langs.includes('castellano'))).toBe(true);
+    expect(ranked.some((s) => s.langs.includes('en'))).toBe(true);
   });
 });
 

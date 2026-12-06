@@ -136,6 +136,7 @@ sealed interface AppRoute {
         val needsDetail: Boolean = false,
         val resumeSeason: Int = 0,
         val resumeEpisode: Int = 0,
+        val knownSeasons: List<Int> = emptyList(),
     ) : AppRoute
     data object Search : AppRoute
     data object Plugins : AppRoute
@@ -500,6 +501,7 @@ private fun OpenTvRootScreen(
         ranked: List<StreamSource> = emptyList(),
         needsDetail: Boolean = false,
         useProgress: Boolean = true,
+        seasons: List<Int> = emptyList(),
     ) {
         if (!app.store.hasSourcePlugins()) {
             showToast("Agrega una fuente en Ajustes → Fuentes para reproducir")
@@ -522,6 +524,7 @@ private fun OpenTvRootScreen(
                 needsDetail = needsDetail,
                 resumeSeason = entry?.season ?: 0,
                 resumeEpisode = entry?.episode ?: 0,
+                knownSeasons = seasons,
             ),
         )
     }
@@ -540,6 +543,50 @@ private fun OpenTvRootScreen(
                 ),
             ),
         )
+    }
+
+    // Mandatory version gate: checks GitHub Releases automatically on launch & every 4 hours.
+    // Once a newer release is seen it is persisted in AppStore so old versions cannot be used.
+    suspend fun runMandatoryUpdateCheck(force: Boolean = false) {
+        val res = RustServiceBridge.callRpc(
+            "appUpdate",
+            buildJsonObject {
+                put("action", "check")
+                put("force", force)
+            },
+        )
+        val latest = (res["latest"] as? JsonPrimitive)?.contentOrNull.orEmpty()
+        val notes = (res["notes"] as? JsonPrimitive)?.contentOrNull.orEmpty()
+        val mandatory = (res["mandatory"] as? JsonPrimitive)?.booleanOrNull == true ||
+            (res["available"] as? JsonPrimitive)?.booleanOrNull == true
+        if (mandatory && AppUpdatePolicy.isOutdated(BuildConfig.VERSION_NAME, latest)) {
+            app.store.setRequiredLatestVersion(latest, notes)
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        delay(1_800L)
+        while (true) {
+            runMandatoryUpdateCheck(force = false)
+            delay(4 * 60 * 60 * 1_000L)
+        }
+    }
+
+    val mandatoryVersion = persisted.requiredLatestVersion
+        .takeIf { AppUpdatePolicy.isOutdated(BuildConfig.VERSION_NAME, it) }
+    LaunchedEffect(mandatoryVersion) {
+        if (mandatoryVersion != null) {
+            app.player.pause()
+        }
+    }
+    if (mandatoryVersion != null) {
+        // Hard lock: replace the entire app tree so neither Back nor D-pad can reach any other screen.
+        ForceUpdateOverlay(
+            latestVersion = mandatoryVersion,
+            releaseNotes = persisted.requiredLatestNotes,
+            onRecheck = { runMandatoryUpdateCheck(force = true) },
+        )
+        return
     }
 
     BackHandler(enabled = backStack.size > 1) { pop() }
@@ -745,6 +792,7 @@ private fun OpenTvRootScreen(
                             ranked = req.ranked,
                             needsDetail = !req.detailReady,
                             useProgress = !req.fromStart,
+                            seasons = req.seasons,
                         )
                     },
                     onShowToast = ::showToast,
@@ -767,6 +815,7 @@ private fun OpenTvRootScreen(
                             item = detail.item,
                             episode = ep,
                             allEpisodes = detail.episodes,
+                            knownSeasons = detail.seasons,
                             resumeMs = if (ep != null && (ep.season != route.resumeSeason || ep.number != route.resumeEpisode)) 0L else route.resumeMs,
                             needsDetail = false,
                         )
@@ -795,6 +844,7 @@ private fun OpenTvRootScreen(
                     item = route.item,
                     episode = route.episode,
                     allEpisodes = route.allEpisodes,
+                    knownSeasons = route.knownSeasons,
                     nextEpisode = nextEp,
                     initialSource = route.source,
                     offlineUrl = route.offlineUrl,
@@ -1040,48 +1090,6 @@ private fun OpenTvRootScreen(
             exit = fadeOut(animationSpec = tween(500)),
         ) {
             BootSplash()
-        }
-
-        // Mandatory version gate: checks GitHub Releases automatically on launch & every 4 hours.
-        // Once a newer release is seen it is persisted in AppStore so old versions cannot be used.
-        suspend fun runMandatoryUpdateCheck(force: Boolean = false) {
-            val res = RustServiceBridge.callRpc(
-                "appUpdate",
-                buildJsonObject {
-                    put("action", "check")
-                    put("force", force)
-                },
-            )
-            val latest = (res["latest"] as? JsonPrimitive)?.contentOrNull.orEmpty()
-            val notes = (res["notes"] as? JsonPrimitive)?.contentOrNull.orEmpty()
-            val mandatory = (res["mandatory"] as? JsonPrimitive)?.booleanOrNull == true ||
-                (res["available"] as? JsonPrimitive)?.booleanOrNull == true
-            if (mandatory && AppUpdatePolicy.isOutdated(BuildConfig.VERSION_NAME, latest)) {
-                app.store.setRequiredLatestVersion(latest, notes)
-            }
-        }
-
-        LaunchedEffect(Unit) {
-            delay(1_800L)
-            while (true) {
-                runMandatoryUpdateCheck(force = false)
-                delay(4 * 60 * 60 * 1_000L)
-            }
-        }
-
-        val mandatoryVersion = persisted.requiredLatestVersion
-            .takeIf { AppUpdatePolicy.isOutdated(BuildConfig.VERSION_NAME, it) }
-        LaunchedEffect(mandatoryVersion) {
-            if (mandatoryVersion != null) {
-                app.player.pause()
-            }
-        }
-        if (mandatoryVersion != null) {
-            ForceUpdateOverlay(
-                latestVersion = mandatoryVersion,
-                releaseNotes = persisted.requiredLatestNotes,
-                onRecheck = { runMandatoryUpdateCheck(force = true) },
-            )
         }
 
         // OpenTV floating toast banner

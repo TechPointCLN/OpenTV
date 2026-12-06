@@ -204,30 +204,25 @@ internal fun DetailTvContent(
                 targetWidthPx = 1280,
                 modifier = Modifier.fillMaxSize(),
             )
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .background(
-                        Brush.horizontalGradient(
-                            0f to TvBg,
-                            0.22f to TvBg.copy(alpha = 0.86f),
-                            0.52f to TvBg.copy(alpha = 0.3f),
-                            0.78f to TvBg.copy(alpha = 0f),
-                        ),
-                    ),
-            )
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .background(
-                        Brush.verticalGradient(
-                            0f to TvBg.copy(alpha = 0f),
-                            0.45f to TvBg.copy(alpha = 0f),
-                            0.76f to TvBg.copy(alpha = 0.65f),
-                            1f to TvBg,
-                        ),
-                    ),
-            )
+            val detailBg = TvBg
+            val hScrim = remember(detailBg) {
+                Brush.horizontalGradient(
+                    0f to detailBg,
+                    0.22f to detailBg.copy(alpha = 0.86f),
+                    0.52f to detailBg.copy(alpha = 0.3f),
+                    0.78f to detailBg.copy(alpha = 0f),
+                )
+            }
+            val vScrim = remember(detailBg) {
+                Brush.verticalGradient(
+                    0f to detailBg.copy(alpha = 0f),
+                    0.45f to detailBg.copy(alpha = 0f),
+                    0.76f to detailBg.copy(alpha = 0.65f),
+                    1f to detailBg,
+                )
+            }
+            Box(Modifier.fillMaxSize().background(hScrim))
+            Box(Modifier.fillMaxSize().background(vScrim))
         }
 
         // Text block: x=60, width 440, bottom-anchored ~14dp higher so the title/info
@@ -1075,6 +1070,10 @@ private fun TvEpisodeCard(
                 targetWidthPx = 400,
                 modifier = Modifier.fillMaxSize(),
             )
+            val epVignette = remember {
+                Brush.verticalGradient(0.55f to Color.Transparent, 1f to Color(0x85000000))
+            }
+            Box(Modifier.fillMaxSize().background(epVignette))
             if (badge.isNotEmpty()) ResumeBadge(badge, Modifier.align(Alignment.TopStart).padding(6.dp))
             if (progress > 0.02f) {
                 Box(

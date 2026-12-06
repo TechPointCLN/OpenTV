@@ -120,7 +120,7 @@ export const PosterCard: React.FC<{
 }> = React.memo(({ item, compact = false, fluid = false, captionMode = 'none', onClick, onSelect }) => {
   const [failed, setFailed] = useState(false);
   const [loaded, setLoaded] = useState(false);
-  const src = useMemo(() => resizedImageUrl(item.poster, compact ? 300 : 400), [item.poster, compact]);
+  const src = useMemo(() => resizedImageUrl(item.poster, compact ? 240 : 300), [item.poster, compact]);
   const kindLabel = item.type === 'anime' ? 'Serie' : item.type === 'series' ? 'Serie' : 'Película';
 
   const widthClass = fluid
@@ -135,13 +135,13 @@ export const PosterCard: React.FC<{
     <button
       type="button"
       onClick={() => (onSelect ? onSelect(item) : onClick?.())}
-      onPointerEnter={() => prefetchImage(item.backdrop || item.poster, 1600)}
-      onFocus={() => prefetchImage(item.backdrop || item.poster, 1600)}
+      onPointerEnter={() => prefetchImage(item.backdrop || item.poster, 1280)}
+      onFocus={() => prefetchImage(item.backdrop || item.poster, 1280)}
       className={`group relative flex shrink-0 flex-col text-left select-none transition-transform duration-200 hover:z-20 hover:scale-[1.04] focus:outline-none cursor-pointer ${widthClass}`}
     >
       {/* The hover shadow lives on `.ot-lift-shadow::after` (only its opacity animates). */}
       <div className="ot-lift-shadow w-full rounded-[14px]">
-      <div className="relative aspect-[2/3] w-full overflow-hidden rounded-[14px] bg-surface-alt ring-1 ring-inset ring-fg/[0.07] group-hover:ring-fg/25">
+      <div className="relative aspect-[2/3] w-full overflow-hidden rounded-[14px] bg-surface-alt ring-1 ring-inset ring-fg/[0.08] group-hover:ring-fg/25">
         {hasArt ? (
           <img
             src={src}
@@ -211,7 +211,7 @@ export const ContinueCard: React.FC<{
   onRemove: (itemId: string) => void;
 }> = React.memo(({ entry, compact = false, badge, onResume, onRemove }) => {
   const [failed, setFailed] = useState(false);
-  const src = useMemo(() => resizedImageUrl(entry.backdrop || entry.poster, 520), [entry.backdrop, entry.poster]);
+  const src = useMemo(() => resizedImageUrl(entry.backdrop || entry.poster, 400), [entry.backdrop, entry.poster]);
   const pct =
     entry.durationMs > 0 ? Math.min(100, Math.max(2, Math.round((entry.positionMs / entry.durationMs) * 100))) : 0;
   const subtitle = formatContinueSubtitle(entry);

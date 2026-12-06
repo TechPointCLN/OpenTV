@@ -923,6 +923,30 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
 
                   {/* AUDIO */}
                   <SettingGroup title="Audio">
+                    <SettingRow
+                      label="Prioridad de fuentes"
+                      hint="Idioma que se elige primero al buscar fuentes (Latino por defecto)."
+                    >
+                      <Segmented
+                        options={['Latino', 'Castellano', 'Inglés', 'Original']}
+                        value={(() => {
+                          const first = sourcePrefs.langs[0] || 'latino';
+                          if (first === 'castellano') return 1;
+                          if (first === 'en') return 2;
+                          if (first === 'original') return 3;
+                          return 0;
+                        })()}
+                        onChange={(i) => {
+                          const presets: string[][] = [
+                            ['latino', 'castellano', 'en'],
+                            ['castellano', 'latino', 'en'],
+                            ['en', 'latino', 'castellano'],
+                            ['original', 'en', 'latino', 'castellano'],
+                          ];
+                          onUpdateSourcePrefs((c) => ({ ...c, langs: presets[i] || presets[0] }));
+                        }}
+                      />
+                    </SettingRow>
                     <SettingRow label="Idioma preferido" hint="Si el archivo trae varios idiomas, empieza en este.">
                       <Segmented
                         options={['Español', 'Portugués', 'Inglés']}

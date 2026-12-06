@@ -4,6 +4,9 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -33,10 +36,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -65,6 +70,7 @@ import java.util.Locale
  * whenever a newer release exists. Consumes the Back button and auto-focuses the update action
  * on TV remotes so the user can upgrade right inside the app with a single OK press.
  */
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun ForceUpdateOverlay(
     latestVersion: String,
@@ -190,6 +196,13 @@ fun ForceUpdateOverlay(
                 ),
             )
             .background(OpenTvColors.BgCanvas.copy(alpha = 0.88f))
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = {},
+            )
+            .focusProperties { exit = { FocusRequester.Cancel } }
+            .focusGroup()
             .padding(horizontal = if (ui.isTv) 48.dp else 20.dp, vertical = 24.dp),
     ) {
         val cardShape = RoundedCornerShape(26.dp)
@@ -200,7 +213,7 @@ fun ForceUpdateOverlay(
                 .fillMaxWidth()
                 .clip(cardShape)
                 .background(if (OpenTvColors.isLight) OpenTvColors.Sheet else Color(0xFF141418))
-                .border(1.dp, OpenTvColors.GlassBorderStrong, cardShape)
+                .border(1.dp, OpenTvColors.fg(0.14f), cardShape)
                 .padding(horizontal = 28.dp, vertical = 30.dp),
         ) {
             Box(
@@ -245,6 +258,7 @@ fun ForceUpdateOverlay(
                     color = OpenTvColors.TextSecondary,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold,
+                    style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum"),
                 )
                 Icon(
                     imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
@@ -257,6 +271,7 @@ fun ForceUpdateOverlay(
                     color = ui.accent.color,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Bold,
+                    style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum"),
                 )
             }
 
@@ -299,6 +314,7 @@ fun ForceUpdateOverlay(
                         color = OpenTvColors.TextSecondary,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Bold,
+                        style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum"),
                     )
                 }
                 Spacer(Modifier.height(8.dp))

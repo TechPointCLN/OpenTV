@@ -112,7 +112,10 @@ fun OpenTvImage(
     onError: (() -> Unit)? = null,
 ) {
     val ctx = LocalContext.current
-    val widthPx = liteWidth(targetWidthPx, LocalOpenTvUi.current.liteMode)
+    val ui = LocalOpenTvUi.current
+    // TV always uses the lean ~60% image width (same memory/decode footprint as lite mode)
+    // while keeping hero, detail, and episode artwork visible in normal mode.
+    val widthPx = liteWidth(targetWidthPx, ui.liteMode || ui.isTv)
     val resolved = remember(url, widthPx) {
         if (url.isNullOrBlank()) null
         else RustServiceBridge.resizedImageUrl(url, widthPx) ?: url
@@ -122,9 +125,10 @@ fun OpenTvImage(
         return
     }
     AsyncImage(
-        model = remember(resolved) {
+        model = remember(resolved, widthPx) {
             ImageRequest.Builder(ctx)
                 .data(resolved)
+                .size(widthPx)
                 .build()
         },
         contentDescription = contentDescription,

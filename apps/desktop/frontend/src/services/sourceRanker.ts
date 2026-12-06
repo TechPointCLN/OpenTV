@@ -456,24 +456,44 @@ export function forTitle(prefs: SourcePrefs, item: Parameters<typeof isAnimeTitl
 }
 
 /**
- * Anime language order (owner rule): original audio with Latin-American or Spain Spanish
- * subtitles, then original with English subtitles, then a Latino dub, then a Spain dub, then
- * original audio with no subtitles announced, then anything else.
+ * Anime language order:
+ * - When the user picked "Original" as primary source language (`prefs.langs[0] === 'original'`),
+ *   original audio with Spanish subtitles comes first, then English subtitles, then Latino dub.
+ * - Otherwise (default: Latino, or Castellano/English), the user's preferred audio language
+ *   always comes FIRST ("sea cual sea"), falling back to original + Spanish subs if no dub exists.
  */
-export function animeLangRank(s: Pick<StreamSource, 'langs' | 'isOriginal' | 'subLangs'>): number {
+export function animeLangRank(
+  s: Pick<StreamSource, 'langs' | 'isOriginal' | 'subLangs'>,
+  primaryLang = 'latino',
+): number {
   const original = s.isOriginal || s.langs.includes('ja');
   const subs = s.subLangs || [];
-  if (original && (subs.includes('latino') || subs.includes('es'))) return 0;
-  if (original && subs.includes('en')) return 1;
-  if (s.langs.includes('latino')) return 2;
-  if (s.langs.includes('castellano') || s.langs.includes('es')) return 3;
+  if (primaryLang === 'original') {
+    if (original && (subs.includes('latino') || subs.includes('es'))) return 0;
+    if (original && subs.includes('en')) return 1;
+    if (s.langs.includes('latino')) return 2;
+    if (s.langs.includes('castellano') || s.langs.includes('es')) return 3;
+    if (original) return 4;
+    return 5;
+  }
+  const hasPrimary =
+    primaryLang === 'en'
+      ? s.langs.includes('en')
+      : primaryLang === 'castellano'
+        ? s.langs.includes('castellano') || s.langs.includes('es')
+        : s.langs.includes(primaryLang);
+  if (hasPrimary) return 0;
+  if (original && (subs.includes('latino') || subs.includes('es'))) return 1;
+  if (original && subs.includes('en')) return 2;
+  if (s.langs.includes('latino') || s.langs.includes('castellano') || s.langs.includes('es')) return 3;
   if (original) return 4;
   return 5;
 }
 
-const ANIME_LANG_POINTS = [1000, 860, 720, 580, 440, 120];
+const ANIME_LANG_POINTS = [2200, 1500, 1150, 950, 650, 150];
 
 export function sourceHasLang(src: StreamSource, lang: string): boolean {
+  if (lang === 'original') return src.isOriginal || src.langs.includes('ja') || src.langs.length === 0;
   if (lang === 'en') return src.langs.includes('en') || src.isOriginal;
   return src.langs.includes(lang);
 }
@@ -548,23 +568,25 @@ export function rankSources(
     .map((s) => {
       let score = 0;
 
-      // 1. Language: anime has its own order; everything else follows the viewer's audio list.
+      // 1. Language: decisive tier gap so a working source in the preferred language
+      // (Latino by default) always beats higher-seeder sources in other languages.
+      const primaryLang = prefs.langs[0] || 'latino';
       let matched = Boolean(prefs.anime);
-      if (prefs.anime) score += ANIME_LANG_POINTS[animeLangRank(s)];
+      if (prefs.anime) score += ANIME_LANG_POINTS[animeLangRank(s, primaryLang)];
       for (let i = 0; i < prefs.langs.length && !matched; i++) {
         if (sourceHasLang(s, prefs.langs[i])) {
-          score += 1000 - i * 140;
+          score += Math.max(400, 2200 - i * 700);
           matched = true;
           break;
         }
       }
       if (!matched) {
         if ((prefs.langs.includes('latino') || prefs.langs.includes('castellano')) && s.langs.includes('es')) {
-          score += 780;
+          score += 1350;
         } else if (s.hasSubsEs) {
-          score += 220;
+          score += 320;
         } else if (s.isOriginal) {
-          score += 120;
+          score += 160;
         }
       }
 
@@ -608,7 +630,48 @@ export function rankSources(
     })
     .sort((a, b) => b.score - a.score);
   const ranked = promoteDirectSources(scored, prefs);
-  return kept.length > 0 ? ranked : ranked.slice(0, FALLBACK_TORRENTS);
+  if (kept.length === 0) return ranked.slice(0, FALLBACK_TORRENTS);
+  return capRankedSources(ranked, prefs);
+}
+
+/** Max sources kept after ranking so multi-plugin searches stay fast and lean on TV and PC. */
+export const MAX_RANKED_SOURCES = 40;
+
+/**
+ * Caps a ranked list to [maxTotal] while guaranteeing representation for the main useful
+ * languages (Latino, Castellano/Español, Inglés, and Japonés/Original for anime), preserving
+ * the exact ranked order.
+ */
+export function capRankedSources(
+  ranked: StreamSource[],
+  prefs: SourcePrefs,
+  maxTotal = MAX_RANKED_SOURCES,
+): StreamSource[] {
+  if (ranked.length <= maxTotal) return ranked;
+  const picked = new Set<number>();
+  const takeMatching = (limit: number, pred: (s: StreamSource) => boolean) => {
+    let n = 0;
+    for (let i = 0; i < ranked.length && n < limit && picked.size < maxTotal; i++) {
+      if (picked.has(i)) continue;
+      if (pred(ranked[i])) {
+        picked.add(i);
+        n++;
+      }
+    }
+  };
+  // Reserve slots per language so a flood of English torrents never hides Latino/Spanish/Japanese.
+  takeMatching(16, (s) => s.langs.includes('latino'));
+  takeMatching(8, (s) => s.langs.includes('castellano') || s.langs.includes('es'));
+  if (prefs.anime) {
+    takeMatching(10, (s) => s.langs.includes('ja') || s.isOriginal);
+  } else {
+    takeMatching(10, (s) => s.langs.includes('en') || s.isOriginal);
+  }
+  // Fill remaining slots with the highest-ranked sources overall.
+  for (let i = 0; i < ranked.length && picked.size < maxTotal; i++) {
+    picked.add(i);
+  }
+  return ranked.filter((_, i) => picked.has(i));
 }
 
 /** Torrents with fewer known seeders than this are never listed (dead or near-dead swarms). */
@@ -763,7 +826,7 @@ export function isDirectSource(s: Pick<StreamSource, 'url' | 'isJsPlugin'>): boo
  * then generic Spanish, Spanish subtitles, original audio and anything else.
  */
 export function langTier(s: StreamSource, prefs: SourcePrefs): number {
-  if (prefs.anime) return animeLangRank(s);
+  if (prefs.anime) return animeLangRank(s, prefs.langs[0] || 'latino');
   for (let i = 0; i < prefs.langs.length; i++) {
     if (sourceHasLang(s, prefs.langs[i])) return i;
   }

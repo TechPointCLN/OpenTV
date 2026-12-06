@@ -531,6 +531,7 @@ export const App: React.FC = () => {
           activeDownloadPct={downloadPct}
           onTogglePin={togglePin}
           onOpenDownloads={() => {
+            if (updateLocked) return;
             setSettingsSection('downloads');
             go('settings');
           }}
@@ -540,6 +541,18 @@ export const App: React.FC = () => {
 
       <div className={`relative min-h-0 flex-1 overflow-hidden ${isFullscreen ? '' : 'pt-9'}`}>
         <div className="relative h-full w-full overflow-hidden">
+          {updateLocked ? (
+            <ForceUpdateGate
+              currentVersion={getAppVersion()}
+              status={updateStatus}
+              isFullscreen={isFullscreen}
+              onDownload={() => void desktopApi.update('download').then((st) => st?.state && setUpdateStatus(st))}
+              onInstall={() => void desktopApi.update('install').then((st) => st?.state && setUpdateStatus(st))}
+              onRetryCheck={() => void desktopApi.update('check').then((st) => st?.state && setUpdateStatus(st))}
+              onOpenReleases={() => void desktopApi.update('releases')}
+            />
+          ) : (
+          <>
           {showTopNav && (
             <TopNavBar
               activeTab={activeTab}
@@ -803,17 +816,7 @@ export const App: React.FC = () => {
               {toast}
             </div>
           )}
-
-          {updateLocked && (
-            <ForceUpdateGate
-              currentVersion={getAppVersion()}
-              status={updateStatus}
-              isFullscreen={isFullscreen}
-              onDownload={() => void desktopApi.update('download').then((st) => st?.state && setUpdateStatus(st))}
-              onInstall={() => void desktopApi.update('install').then((st) => st?.state && setUpdateStatus(st))}
-              onRetryCheck={() => void desktopApi.update('check').then((st) => st?.state && setUpdateStatus(st))}
-              onOpenReleases={() => void desktopApi.update('releases')}
-            />
+          </>
           )}
         </div>
       </div>

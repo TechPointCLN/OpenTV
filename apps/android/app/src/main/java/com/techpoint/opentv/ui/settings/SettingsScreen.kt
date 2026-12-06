@@ -930,10 +930,35 @@ private fun SettingsDetailPanel(
                     }
                     item(key = "play_audio") {
                         SetGroup("Audio") {
+                            val sourceLangPresets = listOf(
+                                listOf("latino", "castellano", "en"),
+                                listOf("castellano", "latino", "en"),
+                                listOf("en", "latino", "castellano"),
+                                listOf("original", "en", "latino", "castellano"),
+                            )
+                            val primarySourceLang = appState.sourcePrefs.langs.firstOrNull() ?: "latino"
+                            val sourceLangIdx = when (primarySourceLang) {
+                                "castellano" -> 1
+                                "en" -> 2
+                                "original" -> 3
+                                else -> 0
+                            }
+                            SetRow(
+                                name = "Prioridad de fuentes",
+                                hint = "Idioma que se elige primero al buscar fuentes (Latino por defecto).",
+                                divider = false,
+                            ) {
+                                SetSeg(
+                                    options = listOf("Latino", "Castellano", "Inglés", "Original"),
+                                    selected = sourceLangIdx,
+                                    onSelect = { i ->
+                                        onUpdateSourcePrefs { it.copy(langs = sourceLangPresets.getOrElse(i) { sourceLangPresets[0] }) }
+                                    },
+                                )
+                            }
                             val langs = listOf("es", "pt", "en")
                             SetRow(
                                 name = "Idioma preferido",
-                                divider = false,
                             ) {
                                 SetSeg(
                                     options = listOf("Español", "Portugués", "Inglés"),

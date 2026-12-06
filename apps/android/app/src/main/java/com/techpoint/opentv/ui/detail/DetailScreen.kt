@@ -112,6 +112,7 @@ data class DetailPlayRequest(
     /** False while the full metadata (year, episodes) is still loading. */
     val detailReady: Boolean,
     val fromStart: Boolean = false,
+    val seasons: List<Int> = emptyList(),
 )
 
 /** "42:10" / "1:05:30" for the resume button (desktop `fmtResume`). */
@@ -298,6 +299,7 @@ fun DetailScreen(
         source = src,
         ranked = all,
         detailReady = !loadingMeta,
+        seasons = detail.seasons,
     )
 
     fun playChosen(ep: Episode?, src: StreamSource, all: List<StreamSource>) {

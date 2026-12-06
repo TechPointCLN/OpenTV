@@ -34,6 +34,13 @@ export const ForceUpdateGate: React.FC<ForceUpdateGateProps> = ({
   onOpenReleases,
 }) => {
   const autoInstalledRef = useRef(false);
+  const dialogRef = useRef<HTMLDivElement>(null);
+
+  // Focus the first actionable button inside the dialog on mount so keyboard focus stays trapped.
+  useEffect(() => {
+    const firstBtn = dialogRef.current?.querySelector<HTMLButtonElement>('button:not([disabled])');
+    firstBtn?.focus();
+  }, []);
 
   // Auto-launch the downloaded installer as soon as download finishes (mandatory gate only).
   useEffect(() => {
@@ -47,7 +54,7 @@ export const ForceUpdateGate: React.FC<ForceUpdateGateProps> = ({
     }
   }, [status.state, onInstall, autoInstall]);
 
-  // Keep app shortcuts from firing behind the update modal; Escape closes an optional one.
+  // Keep app shortcuts and focus strictly inside the update modal; Escape closes an optional one.
   useEffect(() => {
     const trap = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
@@ -56,7 +63,37 @@ export const ForceUpdateGate: React.FC<ForceUpdateGateProps> = ({
         if (onDismiss) onDismiss();
         return;
       }
-      if ((e.ctrlKey || e.metaKey) && ['f', 'h', ','].includes(e.key.toLowerCase())) {
+      if (e.key === 'Tab' && dialogRef.current) {
+        const focusables = Array.from(
+          dialogRef.current.querySelectorAll<HTMLElement>('button:not([disabled]), [tabindex]:not([tabindex="-1"])'),
+        );
+        if (focusables.length > 0) {
+          const first = focusables[0];
+          const last = focusables[focusables.length - 1];
+          const active = document.activeElement as HTMLElement | null;
+          if (!active || !dialogRef.current.contains(active)) {
+            e.preventDefault();
+            first.focus();
+            return;
+          }
+          if (e.shiftKey && active === first) {
+            e.preventDefault();
+            last.focus();
+            return;
+          }
+          if (!e.shiftKey && active === last) {
+            e.preventDefault();
+            first.focus();
+            return;
+          }
+        }
+      }
+      if (!onDismiss && (e.key === 'Backspace' || (e.altKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')))) {
+        e.preventDefault();
+        e.stopPropagation();
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && ['f', 'h', ',', 'k', 'r'].includes(e.key.toLowerCase())) {
         e.preventDefault();
         e.stopPropagation();
       }
@@ -84,7 +121,10 @@ export const ForceUpdateGate: React.FC<ForceUpdateGateProps> = ({
       }}
       className={`fixed inset-x-0 ${isFullscreen ? 'top-0' : 'top-[36px]'} bottom-0 z-[9990] flex items-center justify-center px-6`}
     >
-      <div className="relative w-full max-w-[440px] rounded-[28px] border border-fg/[0.1] bg-surface/97 p-9 text-center shadow-[0_32px_90px_rgba(0,0,0,0.65)]">
+      <div
+        ref={dialogRef}
+        className="relative w-full max-w-[440px] rounded-[28px] border border-fg/[0.12] bg-surface/97 p-9 text-center shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_32px_90px_rgba(0,0,0,0.65)]"
+      >
         {onDismiss && (
           <button
             type="button"

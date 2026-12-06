@@ -39,6 +39,7 @@ import androidx.compose.material.icons.rounded.PowerOff
 import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -484,18 +485,9 @@ fun PluginsPanel(
     fun CommunityCard(item: CommunityPlugin) {
         val installed = isInstalled(item)
         val installing = item.url in busyUrls
-        val catLabel = PluginCatalogs.PluginCategories.firstOrNull { it.first == item.category }?.second.orEmpty()
         PlCard(
             name = item.name,
-            meta = listOf(
-                if (item.kind == "m3u") "TV en vivo" else "Películas y series",
-                catLabel,
-                when {
-                    installed -> "Agregado"
-                    installing -> "Agregando…"
-                    else -> ""
-                },
-            ).filter { it.isNotBlank() }.joinToString(" · "),
+            meta = if (item.kind == "m3u") "TV en vivo" else "Películas y series",
             description = item.description,
             icon = {
                 PluginIcon(
@@ -510,17 +502,16 @@ fun PluginsPanel(
                     hasSubtitles = item.category == "subtitulos",
                 )
             },
-            builtin = false,
-            dimmed = false,
-            badges = listOf(if (installed) Icons.Rounded.Check else Icons.Rounded.Add),
+            installed = installed,
+            installing = installing,
             onClick = { addCommunity(item) },
         )
     }
 
     LazyVerticalGrid(
-        columns = GridCells.Adaptive(if (ui.isTv) 170.dp else 150.dp),
-        horizontalArrangement = Arrangement.spacedBy(9.dp),
-        verticalArrangement = Arrangement.spacedBy(9.dp),
+        columns = if (ui.isTv) GridCells.Fixed(3) else GridCells.Adaptive(160.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
         contentPadding = contentPadding,
         modifier = modifier.fillMaxSize(),
     ) {
@@ -530,10 +521,13 @@ fun PluginsPanel(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 4.dp, bottom = 6.dp),
+                    .padding(top = 4.dp, bottom = 8.dp),
             ) {
                 SetSubTabs(
-                    tabs = listOf("mine" to "Instalados", "community" to "Comunidad"),
+                    tabs = listOf(
+                        "mine" to "Instalados (${userPlugins.size + lists.size})",
+                        "community" to "Comunidad",
+                    ),
                     selected = tab,
                     onSelect = { tab = it },
                 )
@@ -543,8 +537,8 @@ fun PluginsPanel(
                     onClick = { installDialogOpen = true },
                     primary = true,
                     icon = Icons.Rounded.Add,
-                    height = 31.dp,
-                    radius = 8.dp,
+                    height = 34.dp,
+                    radius = 10.dp,
                     fontSize = 10.5f,
                 )
             }
@@ -678,14 +672,11 @@ fun PluginsPanel(
             if (groups.isEmpty()) {
                 fullItem("none") { EmptyText("No hay fuentes con esa búsqueda.") }
             }
+            // Same flat sections as PC: Recomendados, Películas y series, TV en vivo (no extra sub-headings).
             groups.forEach { g ->
                 fullItem("cs_" + g.id) { SectionHead(g.title) }
-                g.subs.forEach { sub ->
-                    if (sub.title.isNotBlank()) {
-                        fullItem("cs_" + g.id + "_" + sub.id) { SubHead(sub.title) }
-                    }
-                    items(sub.items, key = { "c_" + g.id + "_" + it.id }) { item -> CommunityCard(item) }
-                }
+                val flatItems = g.subs.flatMap { it.items }
+                items(flatItems, key = { "c_" + g.id + "_" + it.id }) { item -> CommunityCard(item) }
             }
         }
     }
@@ -852,23 +843,23 @@ private fun CategorySelectButton(
 ) {
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
-    val inner = RoundedCornerShape(7.dp)
+    val inner = RoundedCornerShape(10.dp)
     Box(
         modifier = modifier
-            .outerRing(focused, RoundedCornerShape(9.5.dp))
+            .outerRing(focused, RoundedCornerShape(12.dp))
             .clickable(interactionSource = interaction, indication = null, onClick = onClick)
             .rememberFocus(),
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier
                 .fillMaxWidth()
-                .height(29.dp * setBoost())
+                .height(34.dp * setBoost())
                 .clip(inner)
                 .background(if (focused) SetColors.MenuBorder else SetColors.TabTrack)
-                .border(0.5.dp, OpenTvColors.fg(0.12f), inner)
-                .padding(horizontal = 10.dp),
+                .border(1.dp, OpenTvColors.fg(0.08f), inner)
+                .padding(horizontal = 12.dp),
         ) {
             Text(
                 text = "Categoría",
@@ -939,14 +930,15 @@ private fun pluginDescription(p: InstalledPlugin): String {
 }
 
 private fun pluginMeta(p: InstalledPlugin): String {
-    val kind = if (PluginCatalogs.isLiveTvPlugin(p)) "TV en vivo" else "Películas y series"
-    return if (p.builtin) {
-        "$kind · Incluido · Siempre activo"
-    } else {
-        listOf(kind, offersOf(p), if (p.disabled) "Sin usar" else "En uso")
-            .filter { it.isNotBlank() }
-            .joinToString(" · ")
+    // Matches PC `PluginsScreen.tsx` subtitle: concise capability tags without redundant status text.
+    val parts = buildList {
+        if (p.hasCatalog) add("Catálogo")
+        if (PluginCatalogs.isLiveTvPlugin(p)) add("TV en vivo")
+        if (p.hasStream || (p.kind == "kino-js" && !p.hasLive)) add("Fuentes")
+        if (p.hasSubtitles) add("Subtítulos")
+        if (p.kind == "kino-js") add("Aislado")
     }
+    return parts.joinToString(" · ").ifBlank { "Fuente" }
 }
 
 @Composable
@@ -1059,7 +1051,7 @@ private fun SelectableInstalledCard(
         }
     }
 
-    val shape = RoundedCornerShape(10.dp)
+    val shape = RoundedCornerShape(14.dp)
     val activeMeta = when {
         !selected -> meta
         powerFocused -> if (enabledState) "Desactivar fuente" else "Activar fuente"
@@ -1075,16 +1067,18 @@ private fun SelectableInstalledCard(
             .background(
                 when {
                     selected -> if (OpenTvColors.isLight) OpenTvColors.CardSurface else Color(0xFF1B1B22)
-                    cardFocused -> if (OpenTvColors.isLight) OpenTvColors.CardSurface else Color(0xFF18181D)
+                    cardFocused -> if (OpenTvColors.isLight) OpenTvColors.CardSurface else Color(0xFF17171D)
+                    dimmed -> if (OpenTvColors.isLight) OpenTvColors.CardSurface else Color(0xFF121216)
                     else -> if (OpenTvColors.isLight) OpenTvColors.CardSurface else Color(0xFF141418)
                 },
             )
             .border(
-                width = if (selected || cardFocused) 1.5.dp else 0.5.dp,
+                width = if (selected || cardFocused) 2.dp else 1.dp,
                 color = when {
-                    selected -> OpenTvColors.fg(0.92f)
-                    cardFocused -> OpenTvColors.fg(0.749f)
-                    else -> OpenTvColors.fg(0.059f)
+                    selected -> Color.White
+                    cardFocused -> Color.White
+                    dimmed -> Color(0x40FF786E)
+                    else -> OpenTvColors.fg(0.08f)
                 },
                 shape = shape,
             )
@@ -1097,14 +1091,14 @@ private fun SelectableInstalledCard(
                     Modifier.pointerInput(Unit) { detectTapGestures { onDeselect() } }
                 },
             )
-            .padding(start = 11.dp, top = 11.dp, end = 11.dp, bottom = 12.dp),
+            .padding(14.dp),
     ) {
         Row(verticalAlignment = Alignment.Top, modifier = Modifier.fillMaxWidth()) {
             icon()
             Spacer(Modifier.weight(1f))
             Row(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
-                modifier = Modifier.alpha(if (selected) 1f else 0.45f),
+                modifier = Modifier.alpha(if (selected) 1f else 0.88f),
             ) {
                 if (onTogglePower != null) {
                     val activeGreen = Color(0xFF7EE2A8)
@@ -1163,13 +1157,13 @@ private fun SelectableInstalledCard(
                 )
             }
         }
-        Spacer(Modifier.height(9.dp))
-        Column(Modifier.alpha(if (dimmed && !selected) 0.55f else 1f)) {
+        Spacer(Modifier.height(11.dp))
+        Column(Modifier.alpha(if (dimmed && !selected) 0.48f else 1f)) {
             Text(
                 text = name,
                 color = if (OpenTvColors.isLight) OpenTvColors.Content else Color(0xFFECEAE6),
-                fontSize = tsp(12f),
-                fontWeight = FontWeight(680),
+                fontSize = tsp(12.5f),
+                fontWeight = FontWeight.Bold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -1177,17 +1171,17 @@ private fun SelectableInstalledCard(
             Text(
                 text = activeMeta,
                 color = if (selected && anyBtnFocused) SetColors.Text else SetColors.Text42,
-                fontSize = tsp(8f),
+                fontSize = tsp(8.5f),
                 fontWeight = if (selected && anyBtnFocused) FontWeight.SemiBold else FontWeight.Normal,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            Spacer(Modifier.height(5.dp))
+            Spacer(Modifier.height(6.dp))
             Text(
                 text = description,
                 color = SetColors.Text55,
-                fontSize = tsp(8.5f),
-                lineHeight = tsp(11.5f),
+                fontSize = tsp(9f),
+                lineHeight = tsp(12.5f),
                 minLines = 2,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
@@ -1214,7 +1208,7 @@ private fun CardActionCircle(
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
-            .size(26.dp)
+            .size(28.dp)
             .graphicsLayer {
                 if (focused) {
                     scaleX = 1.12f
@@ -1252,9 +1246,9 @@ private fun CardActionCircle(
 }
 
 /**
- * v1 `.pl-card`: radius 10, fill #141418 (built-in #131317), 0.5 dp border white 6 %;
- * focused: 1.5 dp ring white 75 % and fill #18181d. One focus target per card; the
- * round badges top-right are indicators (OK opens Configurar / adds the plugin).
+ * Community source card aligned 1:1 with PC `PluginsScreen.tsx`:
+ * 14dp radius, #141418 surface, 8% idle hairline, crisp white 2dp focus frame,
+ * and PC-style circular Add/Installed button (green check when installed, white + on focus).
  */
 @Composable
 private fun PlCard(
@@ -1262,67 +1256,77 @@ private fun PlCard(
     meta: String,
     description: String,
     icon: @Composable () -> Unit,
-    builtin: Boolean,
-    dimmed: Boolean,
-    badges: List<ImageVector>,
+    installed: Boolean,
+    installing: Boolean,
     onClick: () -> Unit,
-    power: Boolean? = null,
 ) {
-    val ui = LocalOpenTvUi.current
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
-    val shape = RoundedCornerShape(10.dp)
-    val accentBg = if (ui.accent.id == "white") SetColors.Primary else ui.accent.color
-    val accentFg = if (ui.accent.id == "white") SetColors.OnPrimary else ui.accent.onAccent
+    val shape = RoundedCornerShape(14.dp)
+    val installedGreen = Color(0xFF8FC7A5)
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .clip(shape)
             .background(
                 when {
-                    focused -> if (OpenTvColors.isLight) OpenTvColors.CardSurface else Color(0xFF18181D)
-                    builtin -> if (OpenTvColors.isLight) Color(0xFFF1F1F4) else Color(0xFF131317)
+                    focused -> if (OpenTvColors.isLight) OpenTvColors.CardSurface else Color(0xFF17171D)
                     else -> if (OpenTvColors.isLight) OpenTvColors.CardSurface else Color(0xFF141418)
                 },
             )
             .border(
-                width = if (focused) 1.5.dp else 0.5.dp,
-                color = if (focused) OpenTvColors.fg(0.749f) else OpenTvColors.fg(0.059f),
+                width = if (focused) 2.dp else 1.dp,
+                color = if (focused) Color.White else OpenTvColors.fg(0.08f),
                 shape = shape,
             )
             .clickable(interactionSource = interaction, indication = null, onClick = onClick)
-            .padding(start = 11.dp, top = 11.dp, end = 11.dp, bottom = 12.dp),
+            .padding(14.dp),
     ) {
         Row(verticalAlignment = Alignment.Top, modifier = Modifier.fillMaxWidth()) {
             icon()
             Spacer(Modifier.weight(1f))
-            Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                if (power != null) PowerBadge(on = power, accentBg = accentBg, accentFg = accentFg)
-                badges.forEach { badgeIcon ->
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .size(23.dp)
-                            .clip(CircleShape)
-                            .background(OpenTvColors.fg(0.071f)),
-                    ) {
-                        Icon(
-                            badgeIcon,
-                            contentDescription = null,
-                            tint = SetColors.Text70,
-                            modifier = Modifier.size(12.dp),
-                        )
-                    }
+            val btnBg = when {
+                installed -> installedGreen.copy(alpha = 0.12f)
+                focused -> if (OpenTvColors.isLight) OpenTvColors.Content else Color(0xFFE9E7E2)
+                else -> OpenTvColors.fg(0.09f)
+            }
+            val btnFg = when {
+                installed -> if (OpenTvColors.isLight) Color(0xFF15803D) else installedGreen
+                focused -> if (OpenTvColors.isLight) OpenTvColors.OnContent else Color(0xFF15151A)
+                else -> if (OpenTvColors.isLight) OpenTvColors.Content else Color(0xFFDCD9D3)
+            }
+            val btnBorder = if (installed) installedGreen.copy(alpha = 0.28f) else Color.Transparent
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(30.dp)
+                    .clip(CircleShape)
+                    .background(btnBg)
+                    .border(1.dp, btnBorder, CircleShape),
+            ) {
+                if (installing) {
+                    CircularProgressIndicator(
+                        color = btnFg,
+                        strokeWidth = 2.dp,
+                        modifier = Modifier.size(14.dp),
+                    )
+                } else {
+                    Icon(
+                        imageVector = if (installed) Icons.Rounded.Check else Icons.Rounded.Add,
+                        contentDescription = if (installed) "Instalado" else "Agregar",
+                        tint = btnFg,
+                        modifier = Modifier.size(15.dp),
+                    )
                 }
             }
         }
-        Spacer(Modifier.height(9.dp))
-        Column(Modifier.alpha(if (dimmed) 0.55f else 1f)) {
+        Spacer(Modifier.height(11.dp))
+        Column {
             Text(
                 text = name,
                 color = if (OpenTvColors.isLight) OpenTvColors.Content else Color(0xFFECEAE6),
-                fontSize = tsp(12f),
-                fontWeight = FontWeight(680),
+                fontSize = tsp(12.5f),
+                fontWeight = FontWeight.Bold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -1330,43 +1334,20 @@ private fun PlCard(
             Text(
                 text = meta,
                 color = SetColors.Text42,
-                fontSize = tsp(8f),
+                fontSize = tsp(8.5f),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            Spacer(Modifier.height(5.dp))
+            Spacer(Modifier.height(6.dp))
             Text(
                 text = description,
                 color = SetColors.Text55,
-                fontSize = tsp(8.5f),
-                lineHeight = tsp(11.5f),
+                fontSize = tsp(9f),
+                lineHeight = tsp(12.5f),
                 minLines = 2,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
         }
-    }
-}
-
-/**
- * On/off state of a user plugin: on = power icon on a solid accent circle,
- * off = crossed-out power icon on a dim circle.
- */
-@Composable
-private fun PowerBadge(on: Boolean, accentBg: Color, accentFg: Color) {
-    Box(
-        contentAlignment = Alignment.Center,
-        modifier = Modifier
-            .size(23.dp)
-            .clip(CircleShape)
-            .background(if (on) accentBg else OpenTvColors.fg(0.039f))
-            .then(if (on) Modifier else Modifier.border(0.5.dp, OpenTvColors.fg(0.122f), CircleShape)),
-    ) {
-        Icon(
-            if (on) Icons.Rounded.PowerSettingsNew else Icons.Rounded.PowerOff,
-            contentDescription = if (on) "Desactivar fuente" else "Activar fuente",
-            tint = if (on) accentFg else SetColors.Text42,
-            modifier = Modifier.size(12.dp),
-        )
     }
 }
