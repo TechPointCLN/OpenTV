@@ -892,25 +892,16 @@ private fun TvHeroButton(
     val focused by interaction.collectIsFocusedAsState()
     val shape = RoundedCornerShape(6.dp)
     val bg = when {
-        focused -> OpenTvColors.Content
         primary -> ui.accent.color
         OpenTvColors.isLight -> OpenTvColors.fg(0.10f)
         else -> OpenTvColors.fg(0.15f)
     }
-    val fg = when {
-        focused -> OpenTvColors.OnContent
-        primary -> ui.accent.onAccent
-        else -> OpenTvColors.Content
-    }
+    val fg = if (primary) ui.accent.onAccent else OpenTvColors.Content
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(7.dp),
         modifier = modifier
-            .graphicsLayer {
-                val s = if (focused) 1.06f else 1f
-                scaleX = s
-                scaleY = s
-            }
+            .tvFocusRing(focused, 6.dp, OpenTvColors.FocusRing)
             .height(38.dp)
             .clip(shape)
             .background(bg)
@@ -927,20 +918,12 @@ private fun TvHeroButton(
 private fun TvHeroRoundButton(icon: ImageVector, description: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
-    val bg = when {
-        focused -> OpenTvColors.Content
-        OpenTvColors.isLight -> OpenTvColors.fg(0.10f)
-        else -> OpenTvColors.fg(0.15f)
-    }
-    val fg = if (focused) OpenTvColors.OnContent else OpenTvColors.Content
+    val bg = if (OpenTvColors.isLight) OpenTvColors.fg(0.10f) else OpenTvColors.fg(0.15f)
+    val fg = OpenTvColors.Content
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
-            .graphicsLayer {
-                val s = if (focused) 1.06f else 1f
-                scaleX = s
-                scaleY = s
-            }
+            .tvFocusRing(focused, 19.dp, OpenTvColors.FocusRing)
             .size(38.dp)
             .clip(CircleShape)
             .background(bg)

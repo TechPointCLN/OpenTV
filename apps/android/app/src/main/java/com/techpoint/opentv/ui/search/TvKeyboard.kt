@@ -155,7 +155,8 @@ private fun RowScope.TvkKey(
 ) {
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
-    val fg = if (focused) OpenTvColors.OnContent else OpenTvColors.Content
+    val keyShape = RoundedCornerShape(6.dp)
+    val fg = OpenTvColors.Content
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,
@@ -163,13 +164,9 @@ private fun RowScope.TvkKey(
             .weight(weight)
             .height(height)
             .zIndex(if (focused) 1f else 0f)
-            .graphicsLayer {
-                val s = if (focused) 1.08f else 1f
-                scaleX = s
-                scaleY = s
-            }
-            .clip(RoundedCornerShape(6.dp))
-            .background(if (focused) OpenTvColors.Content else OpenTvColors.fg(0.07f))
+            .clip(keyShape)
+            .background(OpenTvColors.fg(if (focused) 0.14f else 0.07f))
+            .then(if (focused) Modifier.border(2.dp, OpenTvColors.FocusRing, keyShape) else Modifier)
             .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
             .clickable(interactionSource = interaction, indication = null, onClick = onClick),
     ) {

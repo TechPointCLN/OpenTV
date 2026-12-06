@@ -142,15 +142,17 @@ fun SearchScreen(
     var submitted by rememberSaveable { mutableStateOf("") }
     var searchNonce by remember { mutableIntStateOf(0) }
     var filter by rememberSaveable { mutableStateOf("all") }
-    var activePresetId by rememberSaveable { mutableStateOf<String?>(null) }
+    var genreFilter by rememberSaveable { mutableStateOf("all") }
+    var timeFilter by rememberSaveable { mutableStateOf("all") }
     var listMode by remember { mutableStateOf(false) }
     var results by remember { mutableStateOf<List<MediaItem>>(emptyList()) }
     var presetResults by remember { mutableStateOf<List<MediaItem>>(emptyList()) }
     var popular by remember { mutableStateOf<List<MediaItem>>(emptyList()) }
     var loading by remember { mutableStateOf(false) }
     var loadingPreset by remember { mutableStateOf(false) }
-    val presets = remember(kidsOnly) { if (kidsOnly) KIDS_SEARCH_PRESETS else SEARCH_PRESETS }
-    val activePreset = remember(presets, activePresetId) { presets.firstOrNull { it.id == activePresetId } }
+    val activeGenre = remember(genreFilter) { SEARCH_PRESETS.firstOrNull { !it.isTime && it.id == genreFilter } }
+    val activeTime = remember(timeFilter) { SEARCH_PRESETS.firstOrNull { it.isTime && it.id == timeFilter } }
+    val anyFilter = filter != "all" || genreFilter != "all" || timeFilter != "all"
 
     LaunchedEffect(kidsOnly) {
         val lists = if (kidsOnly) {
@@ -172,22 +174,62 @@ fun SearchScreen(
         }
     }
 
-    LaunchedEffect(activePreset, submitted) {
-        val p = activePreset
-        if (p == null || (submitted.length >= 2 && !p.isTime && p.matchGenres.isNotEmpty())) {
+    LaunchedEffect(submitted, filter, activeGenre, activeTime, kidsOnly) {
+        if (submitted.length >= 2 || !anyFilter) {
             loadingPreset = false
-            if (p == null) presetResults = emptyList()
+            if (!anyFilter) presetResults = emptyList()
+            return@LaunchedEffect
+        }
+        val lists = buildList {
+            if (kidsOnly) {
+                if (filter == "movie") add("kids-movies")
+                else if (filter == "series") add("kids-series")
+            } else if (activeGenre != null && activeTime != null) {
+                val movieId = activeGenre.lists.firstOrNull { it.startsWith("cat:movie:genre:") }?.split(":")?.getOrNull(3)
+                val tvId = activeGenre.lists.firstOrNull { it.startsWith("cat:tv:genre:") }?.split(":")?.getOrNull(3)
+                when {
+                    activeTime.id == "t_90" && movieId != null && filter != "series" && filter != "anime" ->
+                        add("cat:movie:genre:$movieId:short:90")
+                    activeTime.id == "t_120" && movieId != null && filter != "series" && filter != "anime" ->
+                        add("cat:movie:genre:$movieId:short:120")
+                    activeTime.id == "t_mini" && tvId != null && filter != "movie" && filter != "anime" ->
+                        add("cat:tv:genre:$tvId:miniseries")
+                }
+            } else if (activeGenre != null) {
+                for (l in activeGenre.lists) {
+                    if (filter == "movie" && l.startsWith("cat:tv:")) continue
+                    if (filter == "series" && l.startsWith("cat:movie:")) continue
+                    add(l)
+                }
+            } else if (activeTime != null) {
+                for (l in activeTime.lists) {
+                    if (filter == "movie" && l.startsWith("cat:tv:")) continue
+                    if (filter == "series" && l.startsWith("cat:movie:")) continue
+                    add(l)
+                }
+            } else {
+                when (filter) {
+                    "movie" -> add("cat:movie:popular")
+                    "series" -> add("cat:tv:popular")
+                    "anime" -> add("anime:popular")
+                }
+            }
+        }
+        if (lists.isEmpty()) {
+            presetResults = emptyList()
+            loadingPreset = false
             return@LaunchedEffect
         }
         loadingPreset = true
         presetResults = coroutineScope {
-            p.lists.map { list ->
+            val label = listOfNotNull(activeGenre?.label, activeTime?.label).joinToString(" · ")
+            lists.map { list ->
                 async {
                     runCatching {
                         val res = RustServiceBridge.callRpc("tmdb", buildJsonObject { put("list", list) })
                         val isAnime = list.startsWith("anime:")
                         MetaJson.arr(res["items"]).mapNotNull { el ->
-                            (el as? JsonObject)?.let { SectionContent.kidsTmdbItem(it, p.label, anime = isAnime) }
+                            (el as? JsonObject)?.let { SectionContent.kidsTmdbItem(it, label, anime = isAnime) }
                         }
                     }.getOrDefault(emptyList())
                 }
@@ -199,30 +241,11 @@ fun SearchScreen(
     fun submit(text: String) {
         val clean = text.trim()
         if (clean.length < 2) return
-        if (activePreset?.isTime == true) {
-            activePresetId = null
-            presetResults = emptyList()
-        }
         query = clean
         submitted = clean
         searchNonce++
         keyboard?.hide()
         onAddRecent(clean)
-    }
-
-    fun selectPreset(id: String?) {
-        if (id == null || id == "all") {
-            activePresetId = null
-            presetResults = emptyList()
-            return
-        }
-        val target = presets.firstOrNull { it.id == id }
-        activePresetId = id
-        if (target?.isTime == true && (submitted.isNotEmpty() || query.isNotEmpty())) {
-            query = ""
-            submitted = ""
-            results = emptyList()
-        }
     }
 
     val typeOptions = remember(kidsOnly) {
@@ -245,40 +268,25 @@ fun SearchScreen(
             SEARCH_PRESETS.filter { it.isTime }.forEach { add(SourceRanker.PickerOption(it.id, it.label, -1)) }
         }
     }
-    val selectedGenre = if (activePreset != null && !activePreset.isTime && !kidsOnly) activePreset.id else "all"
-    val selectedTime = if (activePreset != null && activePreset.isTime && !kidsOnly) activePreset.id else "all"
-    val anyFilter = filter != "all" || activePreset != null
+    val selectedGenre = if (!kidsOnly) genreFilter else "all"
+    val selectedTime = if (!kidsOnly) timeFilter else "all"
 
     fun handleTypeChange(next: String) {
         filter = next
-        if (kidsOnly) {
-            when (next) {
-                "movie" -> selectPreset("k_movies")
-                "series" -> selectPreset("k_series")
-                else -> selectPreset(null)
-            }
-        }
     }
 
     fun handleGenreChange(id: String) {
-        if (id == "all") {
-            if (activePreset != null && !activePreset.isTime) selectPreset(null)
-        } else {
-            selectPreset(id)
-        }
+        genreFilter = id
     }
 
     fun handleTimeChange(id: String) {
-        if (id == "all") {
-            if (activePreset != null && activePreset.isTime) selectPreset(null)
-        } else {
-            selectPreset(id)
-        }
+        timeFilter = id
     }
 
     fun clearFilters() {
         filter = "all"
-        selectPreset(null)
+        genreFilter = "all"
+        timeFilter = "all"
     }
 
     fun changeQuery(text: String) {
@@ -299,26 +307,43 @@ fun SearchScreen(
         loading = false
     }
 
-    val showingResults = submitted.length >= 2 || activePreset != null
+    val showingResults = submitted.length >= 2 || anyFilter
     val isBusy = if (submitted.length >= 2) loading else loadingPreset
 
-    val filtered = remember(results, presetResults, filter, activePreset, submitted) {
-        val base = if (submitted.length >= 2) {
-            val p = activePreset
-            if (p != null && !p.isTime && p.matchGenres.isNotEmpty()) {
-                if (p.id == "g_anime") results.filter { it.isAnime || it.type == "anime" }
-                else results.filter { r -> r.genres.any { g -> p.matchGenres.any { n -> g.contains(n, ignoreCase = true) } } }
-            } else results
-        } else {
-            presetResults
+    val filtered = remember(results, presetResults, filter, activeGenre, activeTime, submitted) {
+        var base = if (submitted.length >= 2) results else presetResults
+        if (submitted.length >= 2 && activeGenre != null && activeGenre.matchGenres.isNotEmpty()) {
+            base = if (activeGenre.id == "g_anime") {
+                base.filter { it.isAnime || it.type == "anime" }
+            } else {
+                base.filter { r -> r.genres.any { g -> activeGenre.matchGenres.any { n -> g.contains(n, ignoreCase = true) } } }
+            }
+        }
+        if (submitted.length >= 2 && activeTime != null) {
+            base = if (activeTime.id == "t_mini") {
+                base.filter { it.type == "series" }
+            } else {
+                val maxMin = if (activeTime.id == "t_90") 90 else 120
+                base.filter { r ->
+                    if (r.type != "movie") return@filter false
+                    val m = Regex("""(\d+)\s*min""", RegexOption.IGNORE_CASE).find(r.duration)
+                    m == null || (m.groupValues[1].toIntOrNull() ?: 0) <= maxMin
+                }
+            }
         }
         when (filter) {
             "movie" -> base.filter { it.type == "movie" }
-            "series" -> base.filter { it.type == "series" }
-            "anime" -> base.filter { it.isAnime }
+            "series" -> base.filter { it.type == "series" && !it.isAnime }
+            "anime" -> base.filter { it.isAnime || it.type == "anime" }
             else -> base
         }
     }
+
+    val filterSummary = listOfNotNull(
+        typeOptions.firstOrNull { it.value == filter && filter != "all" }?.label,
+        activeGenre?.label,
+        activeTime?.label,
+    ).joinToString(" · ").ifBlank { null }
 
     if (ui.isTv) {
         SearchTvLayout(
@@ -336,7 +361,7 @@ fun SearchScreen(
             selectedGenre = selectedGenre,
             selectedTime = selectedTime,
             anyFilter = anyFilter,
-            activePresetLabel = activePreset?.label,
+            activePresetLabel = filterSummary,
             onSelectType = ::handleTypeChange,
             onSelectGenre = ::handleGenreChange,
             onSelectTime = ::handleTimeChange,
@@ -471,7 +496,7 @@ fun SearchScreen(
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Text(
-                    text = if (isBusy && filtered.isEmpty()) "Buscando…" else "${filtered.size} resultados" + (activePreset?.let { " · ${it.label}" } ?: ""),
+                    text = if (isBusy && filtered.isEmpty()) "Buscando…" else "${filtered.size} resultados" + (filterSummary?.let { " · $it" } ?: ""),
                     style = MaterialTheme.typography.titleMedium,
                     color = OpenTvColors.TextSecondary,
                 )

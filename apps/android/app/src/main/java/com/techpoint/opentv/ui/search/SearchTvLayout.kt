@@ -347,28 +347,22 @@ private fun SearchTvPoster(item: MediaItem, onClick: () -> Unit, modifier: Modif
     }
 }
 
-/** Small TV pill: white when focused, accent when selected. */
+/** Small TV pill: crisp white focus frame when focused, accent when selected. */
 @Composable
 private fun TvPill(label: String, selected: Boolean, onClick: () -> Unit) {
     val ui = LocalOpenTvUi.current
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
-    val bg = when {
-        focused -> OpenTvColors.Content
-        selected -> ui.accent.color
-        else -> OpenTvColors.fg(0.08f)
-    }
-    val fg = when {
-        focused -> OpenTvColors.OnContent
-        selected -> ui.accent.onAccent
-        else -> OpenTvColors.Content
-    }
+    val bg = if (selected) ui.accent.color else OpenTvColors.fg(0.08f)
+    val fg = if (selected) ui.accent.onAccent else OpenTvColors.Content
+    val pillShape = RoundedCornerShape(999.dp)
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
             .height(28.dp)
-            .clip(RoundedCornerShape(999.dp))
+            .clip(pillShape)
             .background(bg)
+            .then(if (focused) Modifier.border(2.dp, OpenTvColors.FocusRing, pillShape) else Modifier)
             .clickable(interactionSource = interaction, indication = null, onClick = onClick)
             .padding(horizontal = 12.dp),
     ) {
@@ -380,19 +374,20 @@ private fun TvPill(label: String, selected: Boolean, onClick: () -> Unit) {
 private fun RecentRow(text: String, onClick: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
-    val fg = if (focused) OpenTvColors.OnContent else OpenTvColors.Content
+    val rowShape = RoundedCornerShape(8.dp)
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         modifier = Modifier
             .fillMaxWidth()
             .height(38.dp)
-            .clip(RoundedCornerShape(8.dp))
-            .background(if (focused) OpenTvColors.Content else OpenTvColors.fg(0.04f))
+            .clip(rowShape)
+            .background(OpenTvColors.fg(if (focused) 0.12f else 0.04f))
+            .then(if (focused) Modifier.border(2.dp, OpenTvColors.FocusRing, rowShape) else Modifier)
             .clickable(interactionSource = interaction, indication = null, onClick = onClick)
             .padding(horizontal = 12.dp),
     ) {
-        Icon(Icons.Rounded.History, null, tint = if (focused) OpenTvColors.OnContent else OpenTvColors.TextMuted, modifier = Modifier.size(16.dp))
-        Text(text, color = fg, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Icon(Icons.Rounded.History, null, tint = OpenTvColors.TextMuted, modifier = Modifier.size(16.dp))
+        Text(text, color = OpenTvColors.Content, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }

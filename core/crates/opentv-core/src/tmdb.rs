@@ -955,71 +955,80 @@ fn is_numeric_id(s: &str) -> bool {
 /// used by the seasonal and "airing" anime windows.
 pub fn row_list_spec(name: &str, today: i64) -> Result<RowSpec, &'static str> {
     if let Some(rest) = name.strip_prefix("cat:") {
-        let mut parts = rest.splitn(3, ':');
-        let kind = match parts.next() {
+        let parts: Vec<&str> = rest.split(':').collect();
+        let kind = match parts.first().copied() {
             Some("movie") => "movie",
             Some("tv") => "tv",
             _ => return Err(NOT_ALLOWED),
         };
-        let route = match (parts.next(), parts.next()) {
-            (Some("trending"), None) => format!("/trending/{kind}/week"),
-            (Some("popular"), None) => format!("/{kind}/popular"),
-            (Some("top"), None) => format!("/{kind}/top_rated"),
-            (Some("genre"), Some(id)) if is_numeric_id(id) => format!(
+        let route = match parts.as_slice() {
+            [_, "trending"] => format!("/trending/{kind}/week"),
+            [_, "popular"] => format!("/{kind}/popular"),
+            [_, "top"] => format!("/{kind}/top_rated"),
+            [_, "genre", id] if is_numeric_id(id) => format!(
                 "/discover/{kind}?with_genres={id}&sort_by=popularity.desc&vote_count.gte=50&include_adult=false"
             ),
-            (Some("short"), Some("90")) if kind == "movie" => {
+            ["movie", "genre", id, "short", "90"] if is_numeric_id(id) => format!(
+                "/discover/movie?with_genres={id}&with_runtime.gte=45&with_runtime.lte=90&sort_by=popularity.desc&vote_count.gte=50&include_adult=false"
+            ),
+            ["movie", "genre", id, "short", "120"] if is_numeric_id(id) => format!(
+                "/discover/movie?with_genres={id}&with_runtime.gte=60&with_runtime.lte=120&sort_by=popularity.desc&vote_count.gte=50&include_adult=false"
+            ),
+            ["tv", "genre", id, "miniseries"] if is_numeric_id(id) => format!(
+                "/discover/tv?with_genres={id}&with_type=2&sort_by=popularity.desc&vote_count.gte=20&include_adult=false"
+            ),
+            ["movie", "short", "90"] => {
                 "/discover/movie?with_runtime.gte=45&with_runtime.lte=90&sort_by=popularity.desc&vote_count.gte=120&include_adult=false"
                     .to_string()
             }
-            (Some("short"), Some("120")) if kind == "movie" => {
+            ["movie", "short", "120"] => {
                 "/discover/movie?with_runtime.gte=60&with_runtime.lte=120&sort_by=popularity.desc&vote_count.gte=150&include_adult=false"
                     .to_string()
             }
-            (Some("miniseries"), None) if kind == "tv" => {
+            ["tv", "miniseries"] => {
                 "/discover/tv?with_type=2&sort_by=popularity.desc&vote_count.gte=50&include_adult=false".to_string()
             }
-            (Some("classics"), None) if kind == "movie" => {
+            ["movie", "classics"] => {
                 "/discover/movie?primary_release_date.lte=2005-12-31&vote_average.gte=7.6&vote_count.gte=1500&sort_by=vote_average.desc&include_adult=false"
                     .to_string()
             }
-            (Some("spanish"), None) if kind == "movie" => {
+            ["movie", "spanish"] => {
                 "/discover/movie?with_original_language=es&sort_by=popularity.desc&vote_count.gte=80&include_adult=false"
                     .to_string()
             }
-            (Some("spanish"), None) if kind == "tv" => {
+            ["tv", "spanish"] => {
                 "/discover/tv?with_original_language=es&sort_by=popularity.desc&vote_count.gte=50&include_adult=false"
                     .to_string()
             }
-            (Some("hidden_gems"), None) if kind == "movie" => {
+            ["movie", "hidden_gems"] => {
                 "/discover/movie?vote_average.gte=7.5&vote_count.gte=150&vote_count.lte=1200&sort_by=vote_average.desc&include_adult=false"
                     .to_string()
             }
-            (Some("90s"), None) if kind == "movie" => {
+            ["movie", "90s"] => {
                 "/discover/movie?primary_release_date.gte=1990-01-01&primary_release_date.lte=1999-12-31&vote_average.gte=7.2&vote_count.gte=800&sort_by=popularity.desc&include_adult=false"
                     .to_string()
             }
-            (Some("2000s"), None) if kind == "movie" => {
+            ["movie", "2000s"] => {
                 "/discover/movie?primary_release_date.gte=2000-01-01&primary_release_date.lte=2009-12-31&vote_average.gte=7.0&vote_count.gte=800&sort_by=popularity.desc&include_adult=false"
                     .to_string()
             }
-            (Some("doc"), None) if kind == "movie" => {
+            ["movie", "doc"] => {
                 "/discover/movie?with_genres=99&sort_by=popularity.desc&vote_count.gte=50&include_adult=false"
                     .to_string()
             }
-            (Some("war"), None) if kind == "movie" => {
+            ["movie", "war"] => {
                 "/discover/movie?with_genres=10752&sort_by=popularity.desc&vote_count.gte=100&include_adult=false"
                     .to_string()
             }
-            (Some("fantasy"), None) if kind == "movie" => {
+            ["movie", "fantasy"] => {
                 "/discover/movie?with_genres=14&sort_by=popularity.desc&vote_count.gte=150&include_adult=false"
                     .to_string()
             }
-            (Some("doc"), None) if kind == "tv" => {
+            ["tv", "doc"] => {
                 "/discover/tv?with_genres=99&sort_by=popularity.desc&vote_count.gte=30&include_adult=false"
                     .to_string()
             }
-            (Some("korean"), None) if kind == "tv" => {
+            ["tv", "korean"] => {
                 "/discover/tv?with_original_language=ko&sort_by=popularity.desc&vote_count.gte=50&include_adult=false"
                     .to_string()
             }

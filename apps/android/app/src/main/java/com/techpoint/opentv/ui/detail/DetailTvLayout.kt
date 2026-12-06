@@ -609,7 +609,22 @@ private fun TvSynopsisDialog(title: String, synopsis: String, onClose: () -> Uni
     }
 }
 
-/** v1 TV action button: 37dp pill (or icon-only circle), white 13%; focused = accent fill, dark/contrast content, 1.05x. */
+private fun Modifier.tvDetailFocusRing(focused: Boolean, radius: androidx.compose.ui.unit.Dp, color: Color): Modifier = drawWithContent {
+    drawContent()
+    if (focused) {
+        val gap = 3.5.dp.toPx()
+        val w = 2.dp.toPx()
+        drawRoundRect(
+            color = color,
+            topLeft = Offset(-gap + w / 2, -gap + w / 2),
+            size = Size(size.width + 2 * gap - w, size.height + 2 * gap - w),
+            cornerRadius = androidx.compose.ui.geometry.CornerRadius((radius + 3.5.dp).toPx()),
+            style = androidx.compose.ui.graphics.drawscope.Stroke(width = w),
+        )
+    }
+}
+
+/** v1 TV action button: 37dp pill (or icon-only circle), white 13%; focused = crisp white focus frame. */
 @Composable
 private fun TvActionButton(
     onClick: () -> Unit,
@@ -618,23 +633,18 @@ private fun TvActionButton(
     icon: ImageVector? = null,
     contentDescription: String? = null,
 ) {
-    val ui = LocalOpenTvUi.current
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
-    val fg = if (focused) ui.accent.onAccent else OpenTvColors.Content
+    val fg = OpenTvColors.Content
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,
         modifier = modifier
             .height(37.dp)
             .then(if (label == null) Modifier.width(37.dp) else Modifier)
-            .graphicsLayer {
-                val s = if (focused) 1.05f else 1f
-                scaleX = s
-                scaleY = s
-            }
+            .tvDetailFocusRing(focused, 18.5.dp, OpenTvColors.FocusRing)
             .clip(TvPillShape)
-            .background(if (focused) ui.accent.color else TvPillFill)
+            .background(TvPillFill)
             .clickable(interactionSource = interaction, indication = null, onClick = onClick)
             .then(if (label != null) Modifier.padding(start = 13.dp, end = 16.dp) else Modifier),
     ) {
@@ -675,49 +685,41 @@ private fun TvPlayButton(
     val playInteraction = remember { MutableInteractionSource() }
     val playFocused by playInteraction.collectIsFocusedAsState()
     val shape = RoundedCornerShape(10.dp)
-    val playBg = if (playFocused) OpenTvColors.Content else ui.accent.color
-    val playFg = if (playFocused) OpenTvColors.OnContent else ui.accent.onAccent
+    val playBg = ui.accent.color
+    val playFg = ui.accent.onAccent
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.graphicsLayer {
-            val sc = if (playFocused) 1.05f else 1f
-            scaleX = sc
-            scaleY = sc
-        },
+        modifier = playModifier
+            .tvDetailFocusRing(playFocused, 10.dp, OpenTvColors.FocusRing)
+            .height(42.dp)
+            .clip(shape)
+            .background(playBg)
+            .clickable(interactionSource = playInteraction, indication = null, onClick = onPlay)
+            .then(
+                if (progress > 0f) {
+                    Modifier.drawWithContent {
+                        drawContent()
+                        // Resume progress: 3 dp track along the bottom edge of the play half.
+                        val h = 3.dp.toPx()
+                        val inset = 14.dp.toPx()
+                        val w = size.width - inset * 2
+                        val y = size.height - h - 5.dp.toPx()
+                        drawRect(playFg.copy(alpha = 0.25f), topLeft = Offset(inset, y), size = Size(w, h))
+                        drawRect(playFg, topLeft = Offset(inset, y), size = Size(w * progress.coerceIn(0f, 1f), h))
+                    }
+                } else Modifier,
+            )
+            .padding(start = 18.dp, end = 16.dp),
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = playModifier
-                .height(42.dp)
-                .clip(shape)
-                .background(playBg)
-                .clickable(interactionSource = playInteraction, indication = null, onClick = onPlay)
-                .then(
-                    if (progress > 0f) {
-                        Modifier.drawWithContent {
-                            drawContent()
-                            // Resume progress: 3 dp track along the bottom edge of the play half.
-                            val h = 3.dp.toPx()
-                            val inset = 14.dp.toPx()
-                            val w = size.width - inset * 2
-                            val y = size.height - h - 5.dp.toPx()
-                            drawRect(playFg.copy(alpha = 0.25f), topLeft = Offset(inset, y), size = Size(w, h))
-                            drawRect(playFg, topLeft = Offset(inset, y), size = Size(w * progress.coerceIn(0f, 1f), h))
-                        }
-                    } else Modifier,
-                )
-                .padding(start = 18.dp, end = 16.dp),
-        ) {
-            Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = playFg, modifier = Modifier.size(21.dp))
-            Spacer(Modifier.width(7.dp))
-            Text(label, fontSize = 14.5.sp, fontWeight = FontWeight.Bold, color = playFg, maxLines = 1)
-        }
+        Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = playFg, modifier = Modifier.size(21.dp))
+        Spacer(Modifier.width(7.dp))
+        Text(label, fontSize = 14.5.sp, fontWeight = FontWeight.Bold, color = playFg, maxLines = 1)
     }
 }
 
 /**
  * PC glass button (white 6 % fill, 9 % border): label pill when [label] is set, 42 dp circle otherwise.
- * [active] = PC "on" state (white 15 % fill, 30 % border, filled icon). Focus = accent fill + 1.05 scale.
+ * [active] = PC "on" state (white 15 % fill, 30 % border, filled icon). Focus = crisp white focus frame.
  */
 @Composable
 private fun TvGlassButton(
@@ -728,29 +730,22 @@ private fun TvGlassButton(
     contentDescription: String? = null,
     active: Boolean = false,
 ) {
-    val ui = LocalOpenTvUi.current
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
     val shape = if (label == null) CircleShape else RoundedCornerShape(10.dp)
     val bg = when {
-        focused -> OpenTvColors.Content
         active -> OpenTvColors.fg(0.28f)
         OpenTvColors.isLight -> OpenTvColors.fg(0.10f)
         else -> OpenTvColors.fg(0.15f)
     }
-    val fg = if (focused) OpenTvColors.OnContent else OpenTvColors.Content
+    val fg = OpenTvColors.Content
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,
         modifier = modifier
             .height(42.dp)
             .then(if (label == null) Modifier.width(42.dp) else Modifier)
-            // Discreet TV focus: white fill + 1.05 scale (no outer ring, no layout shift).
-            .graphicsLayer {
-                val sc = if (focused) 1.05f else 1f
-                scaleX = sc
-                scaleY = sc
-            }
+            .tvDetailFocusRing(focused, if (label == null) 21.dp else 10.dp, OpenTvColors.FocusRing)
             .clip(shape)
             .background(bg)
             .clickable(interactionSource = interaction, indication = null, onClick = onClick)

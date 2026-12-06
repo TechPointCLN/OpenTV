@@ -42,11 +42,6 @@ const GENRE_PRESETS: BrowsePreset[] = [
   { id: 'g_history', label: 'Historia', group: 'genre', lists: ['cat:movie:genre:36'], matchGenres: ['historia', 'history'] },
 ];
 
-const KIDS_PRESETS: BrowsePreset[] = [
-  { id: 'k_movies', label: 'Películas', group: 'genre', lists: ['kids-movies'] },
-  { id: 'k_series', label: 'Series', group: 'genre', lists: ['kids-series'] },
-];
-
 interface SearchScreenProps {
   kidsOnly: boolean;
   plugins: InstalledPlugin[];
@@ -82,7 +77,8 @@ export const SearchScreen: React.FC<SearchScreenProps> = ({
   const [hasSearched, setHasSearched] = useState(false);
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
   const [typeFilter, setTypeFilter] = useState<'all' | 'movie' | 'series' | 'anime'>('all');
-  const [activePreset, setActivePreset] = useState<BrowsePreset | null>(null);
+  const [genreFilter, setGenreFilter] = useState<string>('all');
+  const [timeFilter, setTimeFilter] = useState<string>('all');
   const [presetResults, setPresetResults] = useState<MediaItem[]>([]);
   const [loadingPreset, setLoadingPreset] = useState(false);
 
@@ -110,104 +106,136 @@ export const SearchScreen: React.FC<SearchScreenProps> = ({
     () => [{ value: 'all', label: 'Todas' }, ...TIME_PRESETS.map((p) => ({ value: p.id, label: p.label }))],
     [],
   );
-  const selectedGenre = activePreset?.group === 'genre' ? activePreset.id : 'all';
-  const selectedTime = activePreset?.group === 'time' ? activePreset.id : 'all';
+  const activeGenre = useMemo(() => GENRE_PRESETS.find((p) => p.id === genreFilter) ?? null, [genreFilter]);
+  const activeTime = useMemo(() => TIME_PRESETS.find((p) => p.id === timeFilter) ?? null, [timeFilter]);
+  const selectedGenre = genreFilter;
+  const selectedTime = timeFilter;
 
-  const loadLists = async (lists: string[]) => {
-    setLoadingPreset(true);
-    setPresetResults([]);
-    const seq = ++searchSeq.current;
-    try {
-      const batches = await Promise.all(
-        lists.map(async (list) => {
-          const res = await desktopApi.tmdb<{ items?: Array<Record<string, unknown>> }>(list);
-          return coreListItems(list, Array.isArray(res?.items) ? res.items : []);
-        }),
-      );
-      if (seq !== searchSeq.current) return;
-      const seen = new Set<string>();
-      const merged: MediaItem[] = [];
-      for (const batch of batches) {
-        for (const it of batch) {
-          if (!seen.has(it.id)) {
-            seen.add(it.id);
-            merged.push(it);
-          }
-        }
-      }
-      setPresetResults(merged);
-    } finally {
-      if (seq === searchSeq.current) setLoadingPreset(false);
-    }
-  };
+  const anyFilter = typeFilter !== 'all' || genreFilter !== 'all' || timeFilter !== 'all';
 
-  const selectPreset = async (preset: BrowsePreset | null) => {
-    if (!preset) {
-      setActivePreset(null);
-      setPresetResults([]);
+  // Fetch combined TMDB browse lists whenever filters change without an active text query.
+  useEffect(() => {
+    if (hasSearched) {
+      setLoadingPreset(false);
       return;
     }
-    setActivePreset(preset);
-    if (preset.group === 'time' && (hasSearched || query)) {
-      setQuery('');
-      setResults([]);
-      setHasSearched(false);
+    if (!anyFilter) {
+      setPresetResults([]);
+      setLoadingPreset(false);
+      return;
     }
-    if (hasSearched && preset.group === 'genre' && preset.matchGenres) return;
-    await loadLists(preset.lists);
-  };
+
+    const lists: string[] = [];
+    if (kidsOnly) {
+      if (typeFilter === 'movie') lists.push('kids-movies');
+      else if (typeFilter === 'series') lists.push('kids-series');
+    } else if (activeGenre && activeTime) {
+      const movieId = activeGenre.lists.find((l) => l.startsWith('cat:movie:genre:'))?.split(':')[3];
+      const tvId = activeGenre.lists.find((l) => l.startsWith('cat:tv:genre:'))?.split(':')[3];
+      if (activeTime.id === 't_90' && movieId && typeFilter !== 'series' && typeFilter !== 'anime') {
+        lists.push(`cat:movie:genre:${movieId}:short:90`);
+      } else if (activeTime.id === 't_120' && movieId && typeFilter !== 'series' && typeFilter !== 'anime') {
+        lists.push(`cat:movie:genre:${movieId}:short:120`);
+      } else if (activeTime.id === 't_mini' && tvId && typeFilter !== 'movie' && typeFilter !== 'anime') {
+        lists.push(`cat:tv:genre:${tvId}:miniseries`);
+      }
+    } else if (activeGenre) {
+      for (const l of activeGenre.lists) {
+        if (typeFilter === 'movie' && l.startsWith('cat:tv:')) continue;
+        if (typeFilter === 'series' && l.startsWith('cat:movie:')) continue;
+        lists.push(l);
+      }
+    } else if (activeTime) {
+      for (const l of activeTime.lists) {
+        if (typeFilter === 'movie' && l.startsWith('cat:tv:')) continue;
+        if (typeFilter === 'series' && l.startsWith('cat:movie:')) continue;
+        lists.push(l);
+      }
+    } else {
+      if (typeFilter === 'movie') lists.push('cat:movie:popular');
+      else if (typeFilter === 'series') lists.push('cat:tv:popular');
+      else if (typeFilter === 'anime') lists.push('anime:popular');
+    }
+
+    if (lists.length === 0) {
+      setPresetResults([]);
+      setLoadingPreset(false);
+      return;
+    }
+
+    let alive = true;
+    setLoadingPreset(true);
+    setPresetResults([]);
+    void (async () => {
+      try {
+        const batches = await Promise.all(
+          lists.map(async (list) => {
+            const res = await desktopApi.tmdb<{ items?: Array<Record<string, unknown>> }>(list);
+            return coreListItems(list, Array.isArray(res?.items) ? res.items : []);
+          }),
+        );
+        if (!alive) return;
+        const seen = new Set<string>();
+        const merged: MediaItem[] = [];
+        for (const batch of batches) {
+          for (const it of batch) {
+            if (!seen.has(it.id)) {
+              seen.add(it.id);
+              merged.push(it);
+            }
+          }
+        }
+        setPresetResults(merged);
+      } finally {
+        if (alive) setLoadingPreset(false);
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [activeGenre, activeTime, anyFilter, hasSearched, kidsOnly, typeFilter]);
 
   const handleTypeChange = (next: string) => {
-    const val = next as 'all' | 'movie' | 'series' | 'anime';
-    setTypeFilter(val);
-    if (kidsOnly) {
-      if (val === 'movie') void selectPreset(KIDS_PRESETS[0]);
-      else if (val === 'series') void selectPreset(KIDS_PRESETS[1]);
-      else void selectPreset(null);
-    }
+    setTypeFilter(next as 'all' | 'movie' | 'series' | 'anime');
   };
 
   const handleGenreChange = (id: string) => {
-    if (id === 'all') {
-      if (activePreset?.group === 'genre') void selectPreset(null);
-      return;
-    }
-    const found = GENRE_PRESETS.find((p) => p.id === id) ?? null;
-    void selectPreset(found);
+    setGenreFilter(id);
   };
 
   const handleTimeChange = (id: string) => {
-    if (id === 'all') {
-      if (activePreset?.group === 'time') void selectPreset(null);
-      return;
-    }
-    const found = TIME_PRESETS.find((p) => p.id === id) ?? null;
-    void selectPreset(found);
+    setTimeFilter(id);
   };
 
   const displayedResults = useMemo(() => {
-    let base: MediaItem[];
-    if (hasSearched) {
-      if (activePreset?.group === 'genre' && activePreset.matchGenres) {
-        if (activePreset.id === 'g_anime') base = results.filter((r) => r.isAnime || r.type === 'anime');
-        else {
-          const needles = activePreset.matchGenres;
-          base = results.filter((r) => r.genres.some((g) => needles.some((n) => g.toLowerCase().includes(n))));
-        }
+    let base = hasSearched ? results : presetResults;
+    if (hasSearched && activeGenre?.matchGenres) {
+      if (activeGenre.id === 'g_anime') {
+        base = base.filter((r) => r.isAnime || r.type === 'anime');
       } else {
-        base = results;
+        const needles = activeGenre.matchGenres;
+        base = base.filter((r) => r.genres.some((g) => needles.some((n) => g.toLowerCase().includes(n))));
       }
-    } else {
-      base = activePreset ? presetResults : [];
+    }
+    if (hasSearched && activeTime) {
+      if (activeTime.id === 't_mini') {
+        base = base.filter((r) => r.type === 'series');
+      } else {
+        const maxMin = activeTime.id === 't_90' ? 90 : 120;
+        base = base.filter((r) => {
+          if (r.type !== 'movie') return false;
+          const m = /(\d+)\s*min/i.exec(r.duration || '');
+          return !m || Number(m[1]) <= maxMin;
+        });
+      }
     }
     if (typeFilter === 'movie') return base.filter((r) => r.type === 'movie');
     if (typeFilter === 'series') return base.filter((r) => r.type === 'series' && !r.isAnime);
     if (typeFilter === 'anime') return base.filter((r) => r.isAnime || r.type === 'anime');
     return base;
-  }, [activePreset, hasSearched, presetResults, results, typeFilter]);
+  }, [activeGenre, activeTime, hasSearched, presetResults, results, typeFilter]);
 
-  const anyFilter = typeFilter !== 'all' || Boolean(activePreset);
-  const showingResults = hasSearched || Boolean(activePreset);
+  const showingResults = hasSearched || anyFilter;
   const isBusy = hasSearched ? searching : loadingPreset;
 
   useEffect(() => {
@@ -243,10 +271,6 @@ export const SearchScreen: React.FC<SearchScreenProps> = ({
     const clean = text.trim();
     if (clean.length < 2) return;
     const seq = ++searchSeq.current;
-    if (activePreset?.group === 'time') {
-      setActivePreset(null);
-      setPresetResults([]);
-    }
     setSearching(true);
     setHasSearched(true);
     if (addRecent) onAddRecent(clean);
@@ -352,7 +376,8 @@ export const SearchScreen: React.FC<SearchScreenProps> = ({
             type="button"
             onClick={() => {
               setTypeFilter('all');
-              void selectPreset(null);
+              setGenreFilter('all');
+              setTimeFilter('all');
             }}
             className="h-9 rounded-full px-3 text-[12.5px] font-semibold text-fg/55 transition hover:bg-fg/[0.06] hover:text-fg cursor-pointer"
           >
@@ -398,7 +423,23 @@ export const SearchScreen: React.FC<SearchScreenProps> = ({
               <span className="text-[16px] font-semibold text-fg/85">
                 {isBusy
                   ? 'Buscando…'
-                  : `${displayedResults.length} ${displayedResults.length === 1 ? 'resultado' : 'resultados'}${activePreset ? ` · ${activePreset.label}` : ''}`}
+                  : `${displayedResults.length} ${displayedResults.length === 1 ? 'resultado' : 'resultados'}${
+                      [
+                        typeFilter !== 'all' ? typeOptions.find((o) => o.value === typeFilter)?.label : null,
+                        activeGenre?.label,
+                        activeTime?.label,
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')
+                        ? ` · ${[
+                            typeFilter !== 'all' ? typeOptions.find((o) => o.value === typeFilter)?.label : null,
+                            activeGenre?.label,
+                            activeTime?.label,
+                          ]
+                            .filter(Boolean)
+                            .join(' · ')}`
+                        : ''
+                    }`}
               </span>
 
               <div className="inline-flex rounded-full border border-fg/10 bg-fg/[0.06] p-1">
