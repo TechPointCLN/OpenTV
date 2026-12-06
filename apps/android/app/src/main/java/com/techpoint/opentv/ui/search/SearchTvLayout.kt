@@ -165,18 +165,20 @@ internal fun SearchTvLayout(
                 .fillMaxHeight()
                 .padding(start = 28.dp, end = 48.dp, top = 34.dp),
         ) {
-            // Ordered dropdown filters (Tipo / Género / Duración)
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                PickerSelect("Tipo", selectedType, typeOptions, onSelectType)
-                if (genreOptions.isNotEmpty()) {
-                    PickerSelect("Género", selectedGenre, genreOptions, onSelectGenre)
-                }
-                if (timeOptions.isNotEmpty()) {
-                    PickerSelect("Duración", selectedTime, timeOptions, onSelectTime)
+            // Ordered compact dropdown filters (Tipo / Género / Duración) + clear button below
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    PickerSelect("Tipo", selectedType, typeOptions, onSelectType, compact = true)
+                    if (genreOptions.isNotEmpty()) {
+                        PickerSelect("Género", selectedGenre, genreOptions, onSelectGenre, compact = true)
+                    }
+                    if (timeOptions.isNotEmpty()) {
+                        PickerSelect("Duración", selectedTime, timeOptions, onSelectTime, compact = true)
+                    }
                 }
                 if (anyFilter) {
                     TvPill(label = "Quitar filtros", selected = false, onClick = onClearFilters)

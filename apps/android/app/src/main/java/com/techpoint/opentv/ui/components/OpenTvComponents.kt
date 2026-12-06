@@ -991,6 +991,7 @@ fun PickerSelect(
     value: String,
     options: List<SourceRanker.PickerOption>,
     onChange: (String) -> Unit,
+    compact: Boolean = false,
 ) {
     val ui = LocalOpenTvUi.current
     var open by remember { mutableStateOf(false) }
@@ -999,7 +1000,7 @@ fun PickerSelect(
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
     val current = options.firstOrNull { it.value == value } ?: options.firstOrNull()
-    val shape = RoundedCornerShape(12.dp)
+    val shape = RoundedCornerShape(if (compact) 10.dp else 12.dp)
     val density = LocalDensity.current
 
     // Focus goes back to the button once the list closes (pick or Back).
@@ -1015,10 +1016,10 @@ fun PickerSelect(
     Box {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 8.dp),
             modifier = Modifier
-                .height(44.dp)
-                .widthIn(min = 140.dp)
+                .height(if (compact) 34.dp else 44.dp)
+                .widthIn(min = if (compact) 84.dp else 140.dp)
                 .clip(shape)
                 .background(if (focused || open) OpenTvColors.GlassFillFocus else OpenTvColors.GlassFill)
                 .border(
@@ -1028,14 +1029,14 @@ fun PickerSelect(
                 )
                 .focusRequester(buttonFocus)
                 .clickable(interactionSource = interaction, indication = null) { open = true }
-                .padding(horizontal = 14.dp),
+                .padding(horizontal = if (compact) 10.dp else 14.dp),
         ) {
-            Text(label, color = OpenTvColors.TextMuted, fontSize = 12.5.sp, maxLines = 1)
+            Text(label, color = OpenTvColors.TextMuted, fontSize = if (compact) 11.sp else 12.5.sp, maxLines = 1)
             Text(
                 current?.label.orEmpty(),
                 color = OpenTvColors.Content,
                 fontWeight = FontWeight.SemiBold,
-                fontSize = 14.sp,
+                fontSize = if (compact) 12.sp else 14.sp,
                 maxLines = 1,
                 modifier = Modifier.weight(1f, fill = false),
             )
@@ -1043,19 +1044,20 @@ fun PickerSelect(
                 Icons.Rounded.KeyboardArrowDown,
                 contentDescription = null,
                 tint = OpenTvColors.TextSecondary,
-                modifier = Modifier.size(18.dp),
+                modifier = Modifier.size(if (compact) 15.dp else 18.dp),
             )
         }
         if (open) {
             Popup(
                 alignment = Alignment.TopStart,
-                offset = IntOffset(0, with(density) { 50.dp.roundToPx() }),
+                offset = IntOffset(0, with(density) { (if (compact) 40.dp else 50.dp).roundToPx() }),
                 onDismissRequest = { open = false },
                 properties = PopupProperties(focusable = true),
             ) {
                 PickerOptionList(
                     options = options,
                     value = value,
+                    compact = compact,
                     onPick = {
                         onChange(it)
                         open = false
@@ -1070,19 +1072,20 @@ fun PickerSelect(
 private fun PickerOptionList(
     options: List<SourceRanker.PickerOption>,
     value: String,
+    compact: Boolean = false,
     onPick: (String) -> Unit,
 ) {
     val ui = LocalOpenTvUi.current
     val selectedFocus = remember { FocusRequester() }
-    val shape = RoundedCornerShape(12.dp)
+    val shape = RoundedCornerShape(if (compact) 10.dp else 12.dp)
     LaunchedEffect(Unit) {
         withFrameNanos { }
         runCatching { selectedFocus.requestFocus() }
     }
     Column(
         modifier = Modifier
-            .widthIn(min = 200.dp, max = 320.dp)
-            .heightIn(max = 300.dp)
+            .widthIn(min = if (compact) 148.dp else 200.dp, max = if (compact) 210.dp else 320.dp)
+            .heightIn(max = if (compact) 220.dp else 300.dp)
             .clip(shape)
             .background(if (OpenTvColors.isLight) OpenTvColors.Sheet else Color(0xFF1B1B20))
             .border(1.dp, OpenTvColors.GlassBorderStrong, shape)
@@ -1093,35 +1096,37 @@ private fun PickerOptionList(
             val selected = o.value == value
             val interaction = remember(o.value) { MutableInteractionSource() }
             val focused by interaction.collectIsFocusedAsState()
-            val itemShape = RoundedCornerShape(9.dp)
+            val itemShape = RoundedCornerShape(if (compact) 8.dp else 9.dp)
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 10.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(44.dp)
+                    .height(if (compact) 36.dp else 44.dp)
                     .clip(itemShape)
                     .background(if (focused) OpenTvColors.GlassFillFocus else Color.Transparent)
                     .then(if (focused) Modifier.border(2.dp, ui.accent.color, itemShape) else Modifier)
                     .then(if (selected) Modifier.focusRequester(selectedFocus) else Modifier)
                     .clickable(interactionSource = interaction, indication = null) { onPick(o.value) }
-                    .padding(horizontal = 12.dp),
+                    .padding(horizontal = if (compact) 10.dp else 12.dp),
             ) {
                 Icon(
                     Icons.Rounded.Check,
                     contentDescription = null,
                     tint = if (selected) ui.accent.color else Color.Transparent,
-                    modifier = Modifier.size(18.dp),
+                    modifier = Modifier.size(if (compact) 15.dp else 18.dp),
                 )
                 Text(
                     o.label,
                     color = if (selected) OpenTvColors.Content else OpenTvColors.TextSecondary,
                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                    fontSize = 14.sp,
+                    fontSize = if (compact) 12.5.sp else 14.sp,
                     maxLines = 1,
                     modifier = Modifier.weight(1f),
                 )
-                Text("${o.count}", color = OpenTvColors.TextSubtle, fontSize = 12.5.sp)
+                if (o.count >= 0) {
+                    Text("${o.count}", color = OpenTvColors.TextSubtle, fontSize = if (compact) 11.sp else 12.5.sp)
+                }
             }
         }
     }

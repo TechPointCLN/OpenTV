@@ -22,14 +22,24 @@ const TIME_PRESETS: BrowsePreset[] = [
 
 const GENRE_PRESETS: BrowsePreset[] = [
   { id: 'g_action', label: 'Acción', group: 'genre', lists: ['cat:movie:genre:28', 'cat:tv:genre:10759'], matchGenres: ['acción', 'action'] },
+  { id: 'g_adventure', label: 'Aventura', group: 'genre', lists: ['cat:movie:genre:12', 'cat:tv:genre:10759'], matchGenres: ['aventura', 'adventure'] },
   { id: 'g_comedy', label: 'Comedia', group: 'genre', lists: ['cat:movie:genre:35', 'cat:tv:genre:35'], matchGenres: ['comedia', 'comedy'] },
   { id: 'g_drama', label: 'Drama', group: 'genre', lists: ['cat:movie:genre:18', 'cat:tv:genre:18'], matchGenres: ['drama'] },
+  { id: 'g_romance', label: 'Romance', group: 'genre', lists: ['cat:movie:genre:10749'], matchGenres: ['romance'] },
   { id: 'g_horror', label: 'Terror', group: 'genre', lists: ['cat:movie:genre:27'], matchGenres: ['terror', 'horror'] },
-  { id: 'g_scifi', label: 'Ciencia ficción', group: 'genre', lists: ['cat:movie:genre:878', 'cat:tv:genre:10765'], matchGenres: ['ciencia ficción', 'sci-fi', 'science fiction'] },
   { id: 'g_thriller', label: 'Suspenso', group: 'genre', lists: ['cat:movie:genre:53'], matchGenres: ['suspenso', 'suspense', 'thriller'] },
+  { id: 'g_crime', label: 'Crimen', group: 'genre', lists: ['cat:movie:genre:80', 'cat:tv:genre:80'], matchGenres: ['crimen', 'crime'] },
+  { id: 'g_mystery', label: 'Misterio', group: 'genre', lists: ['cat:movie:genre:9648', 'cat:tv:genre:9648'], matchGenres: ['misterio', 'mystery'] },
+  { id: 'g_scifi', label: 'Ciencia ficción', group: 'genre', lists: ['cat:movie:genre:878', 'cat:tv:genre:10765'], matchGenres: ['ciencia ficción', 'sci-fi', 'science fiction'] },
+  { id: 'g_fantasy', label: 'Fantasía', group: 'genre', lists: ['cat:movie:genre:14', 'cat:tv:genre:10765'], matchGenres: ['fantasía', 'fantasy'] },
   { id: 'g_anim', label: 'Animación', group: 'genre', lists: ['cat:movie:genre:16'], matchGenres: ['animación', 'animation'] },
-  { id: 'g_family', label: 'Familia', group: 'genre', lists: ['cat:movie:genre:10751'], matchGenres: ['familia', 'family'] },
   { id: 'g_anime', label: 'Anime', group: 'genre', lists: ['anime:popular'], matchGenres: ['anime'] },
+  { id: 'g_family', label: 'Familia', group: 'genre', lists: ['cat:movie:genre:10751'], matchGenres: ['familia', 'family'] },
+  { id: 'g_doc', label: 'Documental', group: 'genre', lists: ['cat:movie:genre:99', 'cat:tv:genre:99'], matchGenres: ['documental', 'documentary'] },
+  { id: 'g_war', label: 'Bélica', group: 'genre', lists: ['cat:movie:genre:10752', 'cat:tv:genre:10768'], matchGenres: ['bélica', 'guerra', 'war'] },
+  { id: 'g_western', label: 'Western', group: 'genre', lists: ['cat:movie:genre:37', 'cat:tv:genre:37'], matchGenres: ['western', 'vaqueros'] },
+  { id: 'g_music', label: 'Música', group: 'genre', lists: ['cat:movie:genre:10402'], matchGenres: ['música', 'music'] },
+  { id: 'g_history', label: 'Historia', group: 'genre', lists: ['cat:movie:genre:36'], matchGenres: ['historia', 'history'] },
 ];
 
 const KIDS_PRESETS: BrowsePreset[] = [

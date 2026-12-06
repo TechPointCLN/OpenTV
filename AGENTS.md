@@ -45,3 +45,36 @@ npm run test:android       # Pruebas JUnit Kotlin
 - **Secretos:** `config/tmdb.json`, `config/subdl.json`, `apps/android/keystore.properties` y `*.jks` están ignorados por git; nunca subirlos ni copiarlos.
 - **Pruebas en TV:** usar un emulador de Android TV (AVD 1080p con poca RAM). El Fire TV real del dueño solo se usa (instalar o controlar) cuando el dueño lo autoriza para esa tarea; sin borrar datos y desconectando al terminar.
 - **Git:** no hacer `commit` ni `push` sin petición explícita del dueño. La v1 vive en la rama `legacy` (etiqueta `v1-legacy`).
+
+## Publicación a producción (GitHub Releases)
+
+Solo ejecutar cuando el dueño pida explícitamente subir una nueva versión a producción:
+
+1. **Subir versión (`<ver>` y `versionCode` + 1)** en los 5 manifiestos:
+   - `package.json` (`version`)
+   - `apps/desktop/frontend/package.json` (`version`)
+   - `apps/desktop/src-tauri/Cargo.toml` (`version`)
+   - `apps/desktop/src-tauri/tauri.conf.json` (`version`)
+   - `apps/android/app/build.gradle.kts` (`versionCode` +1 y `versionName`)
+2. **Limpiar artefactos anteriores en `dist/`** (`.exe`, `.apk`, `SHA256SUMS.txt`, `SHA256SUMS.txt.sig`) para que `write-checksums.cjs` no mezcle versiones viejas.
+3. **Compilar PC y Android Release** (si se tocó `core/` para Android, correr antes `npm run build:rust:android`):
+   ```bash
+   npm run build:pc       # Genera dist/OpenTV-Setup-<ver>.exe y actualiza dist/SHA256SUMS.txt
+   npm run build:android  # Corre JUnit + genera dist/OpenTV-<ver>-FireTV-AndroidTV-Mobile.apk, dist/OpenTV.apk y actualiza dist/SHA256SUMS.txt
+   ```
+4. **Firmar `dist/SHA256SUMS.txt` con la llave Ed25519 de TECHPOINT** (obligatorio: sin `.sig`, el actualizador de PC cancela la actualización por seguridad):
+   ```bash
+   node scripts/sign-release.cjs dist/SHA256SUMS.txt
+   ```
+   Requiere la llave privada en `%USERPROFILE%\.opentv\release-signing\opentv-release-private.pem` (o `OPENTV_RELEASE_KEY`) y verifica contra `scripts/release-public-key.txt`, generando `dist/SHA256SUMS.txt.sig`.
+5. **Commit y push a `main`** con la nueva versión.
+6. **Crear el Release en GitHub como `latest` subiendo los 5 archivos obligatorios:**
+   ```bash
+   gh release create v<ver> ^
+     "dist\OpenTV-Setup-<ver>.exe" ^
+     "dist\OpenTV-<ver>-FireTV-AndroidTV-Mobile.apk" ^
+     "dist\OpenTV.apk" ^
+     "dist\SHA256SUMS.txt" ^
+     "dist\SHA256SUMS.txt.sig" ^
+     --title "v<ver>" --notes-file "dist\RELEASE_NOTES_<ver>.md" --latest
+   ```

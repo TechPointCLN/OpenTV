@@ -250,6 +250,12 @@ fun TvHomeCatalog(
             onInitialFocusConsumed()
         }
     }
+    LaunchedEffect(restoreKey, heroItems.isNotEmpty()) {
+        if (restoreKey == "hero" && heroItems.isNotEmpty()) {
+            delay(60L)
+            runCatching { heroPlayFocus.requestFocus() }
+        }
+    }
 
     // Center the focused row (v1 `core/focus.js` 456-470); the hero snaps the page back to the top.
     // With a hero the list has no top padding (the hero runs under the top bar, like PC).
@@ -307,7 +313,10 @@ fun TvHomeCatalog(
                         upFocus = topBarFocus,
                         modifier = Modifier.onFocusChanged {
                             heroFocused = it.hasFocus
-                            if (it.hasFocus) focusRowAt(heroIdx)
+                            if (it.hasFocus) {
+                                focusMemory.key = "hero"
+                                focusRowAt(heroIdx)
+                            }
                         },
                     )
                 }
