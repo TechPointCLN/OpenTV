@@ -1019,8 +1019,10 @@ fun VodPlayerScreen(
             modifier = Modifier.fillMaxSize(),
         ) {
           if (ui.isTv) {
+            val tvTitle = if (episode != null) "${currentItem.title} · T${episode.season} E${episode.number}" else currentItem.title
             TvPlayerHud(
-                title = titleHeader,
+                title = tvTitle,
+                subtitle = episode?.title.orEmpty(),
                 positionMs = positionMs,
                 durationMs = state.durationMs,
                 isPlaying = state.isPlaying,
@@ -1234,11 +1236,13 @@ fun VodPlayerScreen(
                     .background(Color(0x99000000))
                     .pointerInput(Unit) { detectTapGestures { showEpisodesSheet = false } },
             ) {
-                // Side menu anchored to the right edge (like PC), full height.
+                // Side menu anchored to the right edge (like PC), with TV-safe top/right padding.
                 val panelShape = RoundedCornerShape(topStart = 20.dp, bottomStart = 20.dp)
+                val sideStart = if (ui.isTv) 24.dp else 20.dp
+                val sideEnd = if (ui.isTv) 36.dp else 16.dp
                 Column(
                     modifier = Modifier
-                        .fillMaxWidth(if (ui.isTv) 0.42f else 0.90f)
+                        .fillMaxWidth(if (ui.isTv) 0.45f else 0.90f)
                         .fillMaxHeight()
                         .clip(panelShape)
                         .background(Color(0xFF101012))
@@ -1249,7 +1253,12 @@ fun VodPlayerScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(start = 20.dp, end = 16.dp, top = 18.dp, bottom = 4.dp),
+                            .padding(
+                                start = sideStart,
+                                end = sideEnd,
+                                top = if (ui.isTv) 32.dp else 18.dp,
+                                bottom = 6.dp,
+                            ),
                     ) {
                         Column(Modifier.weight(1f)) {
                             Text(
@@ -1272,7 +1281,7 @@ fun VodPlayerScreen(
                     // Season select (normal Android TV selector, same component used in detail).
                     if (seasons.size > 1) {
                         val seasonButtonFocus = remember { FocusRequester() }
-                        Box(Modifier.padding(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 10.dp)) {
+                        Box(Modifier.padding(start = sideStart, end = sideEnd, top = 10.dp, bottom = 12.dp)) {
                             TvSeasonSelect(
                                 seasons = seasons,
                                 selectedSeason = epDrawerSeason,
@@ -1284,7 +1293,7 @@ fun VodPlayerScreen(
 
                     Box(
                         modifier = Modifier
-                            .padding(horizontal = 16.dp)
+                            .padding(start = sideStart, end = sideEnd)
                             .fillMaxWidth()
                             .height(1.dp)
                             .background(OpenTvColors.fg(0.07f)),
@@ -1303,7 +1312,12 @@ fun VodPlayerScreen(
                         }
                     } else LazyColumn(
                         state = epListState,
-                        contentPadding = PaddingValues(start = 12.dp, end = 16.dp, top = 10.dp, bottom = 20.dp),
+                        contentPadding = PaddingValues(
+                            start = if (ui.isTv) 16.dp else 12.dp,
+                            end = sideEnd,
+                            top = 12.dp,
+                            bottom = if (ui.isTv) 32.dp else 20.dp,
+                        ),
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                         modifier = Modifier.fillMaxSize(),
                     ) {

@@ -2892,6 +2892,7 @@ export const PlayerScreen: React.FC<PlayerScreenProps> = ({
             <div className="px-5 pb-3">
               <LiveSelect
                 ariaLabel="Temporada"
+                compact
                 value={String(epSeasonFilter)}
                 options={seasons.map((s) => ({ value: String(s), label: `Temporada ${s}` }))}
                 onChange={(v) => setEpSeasonFilter(Number(v))}

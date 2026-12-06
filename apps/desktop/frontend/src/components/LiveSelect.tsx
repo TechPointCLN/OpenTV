@@ -17,7 +17,9 @@ export const LiveSelect: React.FC<{
   value: string;
   options: LiveSelectOption[];
   onChange: (value: string) => void;
-}> = ({ ariaLabel, value, options, onChange }) => {
+  /** Compact auto-width trigger (matches Android TV's compact season select). */
+  compact?: boolean;
+}> = ({ ariaLabel, value, options, onChange, compact = false }) => {
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
@@ -63,7 +65,7 @@ export const LiveSelect: React.FC<{
   };
 
   return (
-    <div ref={rootRef} className="relative">
+    <div ref={rootRef} className={compact ? 'relative inline-block' : 'relative'}>
       <button
         ref={buttonRef}
         type="button"
@@ -78,8 +80,12 @@ export const LiveSelect: React.FC<{
             setOpen(true);
           }
         }}
-        className={`flex h-10 w-full items-center justify-between gap-2 rounded-[10px] border px-3 text-left text-[14px] text-fg transition cursor-pointer ${
-          open ? 'border-[var(--ot-accent)] bg-elev-hi' : 'border-transparent bg-elev hover:bg-elev-hi'
+        className={`flex items-center justify-between gap-2 border text-left text-fg transition cursor-pointer ${
+          compact
+            ? 'h-8 rounded-[9px] px-3 text-[13px] font-semibold'
+            : 'h-10 w-full rounded-[10px] px-3 text-[14px]'
+        } ${
+          open ? 'border-[var(--ot-accent)] bg-elev-hi' : 'border-fg/[0.08] bg-elev hover:bg-elev-hi'
         }`}
       >
         <span className="min-w-0 truncate">
@@ -93,7 +99,9 @@ export const LiveSelect: React.FC<{
           role="listbox"
           aria-label={ariaLabel}
           onKeyDown={onListKey}
-          className="ot-scroll absolute top-full right-0 left-0 z-40 mt-1.5 max-h-[360px] overflow-y-auto rounded-xl border border-fg/10 bg-[#1b1b20] p-1 shadow-[0_18px_50px_rgba(0,0,0,0.7)] light:bg-surface light:shadow-[0_18px_50px_rgba(0,0,0,0.18)]"
+          className={`ot-scroll absolute top-full z-40 mt-1.5 max-h-[360px] overflow-y-auto rounded-xl border border-fg/10 bg-[#1b1b20] p-1 shadow-[0_18px_50px_rgba(0,0,0,0.7)] light:bg-surface light:shadow-[0_18px_50px_rgba(0,0,0,0.18)] ${
+            compact ? 'left-0 min-w-[164px]' : 'right-0 left-0'
+          }`}
         >
           {options.map((o, i) => {
             const selected = o.value === value;
@@ -110,7 +118,9 @@ export const LiveSelect: React.FC<{
                   onChange(o.value);
                   close();
                 }}
-                className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-[14px] transition cursor-pointer hover:bg-fg/[0.08] focus:bg-fg/[0.1] focus:outline-none ${
+                className={`flex w-full items-center gap-2.5 rounded-lg px-3 transition cursor-pointer hover:bg-fg/[0.08] focus:bg-fg/[0.1] focus:outline-none ${
+                  compact ? 'py-1.5 text-[13px]' : 'py-2 text-[14px]'
+                } text-left ${
                   selected ? 'font-bold text-fg' : 'text-fg/80'
                 }`}
               >

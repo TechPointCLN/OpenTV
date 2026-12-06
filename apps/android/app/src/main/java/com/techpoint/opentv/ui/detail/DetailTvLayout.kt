@@ -294,15 +294,15 @@ internal fun DetailTvContent(
         }
 
         // Lower area: right under the action bar, taking the rest of the screen and scrolling
-        // vertically. Every episode stays fully visible even when titles wrap to two lines or
-        // the TV is short (540dp); "Quizás te guste" lives below and appears when going down.
+        // vertically. Every episode and related poster stays fully visible even when focused/scaled.
         Column(
             verticalArrangement = Arrangement.spacedBy(14.dp),
             modifier = Modifier
                 .fillMaxWidth()
                 .fillMaxHeight()
-                .padding(top = 295.dp, bottom = 12.dp)
-                .verticalScroll(rememberScrollState()),
+                .padding(top = 282.dp)
+                .verticalScroll(rememberScrollState())
+                .padding(bottom = 32.dp),
         ) {
             if (isSeries) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -336,7 +336,7 @@ internal fun DetailTvContent(
                         TvCenteredRowScope { LazyRow(
                             state = epListState,
                             horizontalArrangement = Arrangement.spacedBy(14.dp),
-                            contentPadding = PaddingValues(start = TvSidePad, end = TvSidePad + 48.dp),
+                            contentPadding = PaddingValues(start = TvSidePad, end = TvSidePad + 48.dp, top = 6.dp, bottom = 6.dp),
                             modifier = Modifier.fillMaxWidth(),
                         ) {
                             itemsIndexed(seasonEpisodes, key = { _, ep -> ep.id }) { index, ep ->
@@ -379,7 +379,7 @@ internal fun DetailTvContent(
                     TvCenteredRowScope { LazyRow(
                         state = relListState,
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        contentPadding = PaddingValues(horizontal = TvSidePad),
+                        contentPadding = PaddingValues(horizontal = TvSidePad, vertical = 10.dp),
                     ) {
                         itemsIndexed(related, key = { _, rel -> rel.id }) { index, rel ->
                             TvRelatedPoster(
@@ -1213,7 +1213,7 @@ private fun TvRelatedPoster(
             .background(OpenTvColors.CardSurface)
             .border(
                 width = if (focused) 2.dp else 1.dp,
-                color = if (focused) Color.White else OpenTvColors.fg(0.059f),
+                color = if (focused) Color.White else OpenTvColors.fg(0.08f),
                 shape = shape,
             )
             .clickable(interactionSource = interaction, indication = null, onClick = onClick),

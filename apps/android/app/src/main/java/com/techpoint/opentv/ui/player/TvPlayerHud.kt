@@ -47,6 +47,7 @@ import com.techpoint.opentv.ui.theme.LocalOpenTvUi
 @Composable
 fun TvPlayerHud(
     title: String,
+    subtitle: String = "",
     positionMs: Long,
     durationMs: Long,
     isPlaying: Boolean,
@@ -54,7 +55,7 @@ fun TvPlayerHud(
     modifier: Modifier = Modifier,
 ) {
     Box(modifier = modifier.fillMaxSize()) {
-        // Top gradient bar with the title (same position as PC).
+        // Top gradient bar with series/movie title + smaller episode title underneath (same as PC).
         Box(
             modifier = Modifier
                 .align(Alignment.TopCenter)
@@ -68,14 +69,26 @@ fun TvPlayerHud(
                 )
                 .padding(start = 60.dp, end = 60.dp, top = 32.dp, bottom = 40.dp),
         ) {
-            Text(
-                text = title,
-                color = Color.White,
-                fontSize = 26.sp,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(
+                    text = title,
+                    color = Color.White,
+                    fontSize = 25.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (subtitle.isNotBlank()) {
+                    Text(
+                        text = subtitle,
+                        color = Color(0xA6FFFFFF),
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Normal,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
         }
 
         // Bottom gradient bar with seekbar, transport indicators and prominent directional hints.

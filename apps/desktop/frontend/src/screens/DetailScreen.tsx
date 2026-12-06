@@ -636,13 +636,13 @@ export const DetailScreen: React.FC<DetailScreenProps> = ({
                 <button
                   type="button"
                   onClick={() => setSeasonSelectOpen((v) => !v)}
-                  className="flex items-center gap-2 rounded-xl border border-fg/[0.08] bg-fg/[0.04] px-4 py-2 text-[14px] font-semibold text-fg transition hover:border-fg/20 hover:bg-fg/[0.09] cursor-pointer"
+                  className="flex h-8 items-center gap-2 rounded-[9px] border border-fg/[0.08] bg-fg/[0.04] px-3 text-[13px] font-semibold text-fg transition hover:border-fg/20 hover:bg-fg/[0.09] cursor-pointer"
                 >
                   <span>Temporada {selectedSeason}</span>
-                  <ChevronDown className={`h-4 w-4 text-fg/70 transition-transform ${seasonSelectOpen ? 'rotate-180' : ''}`} />
+                  <ChevronDown className={`h-3.5 w-3.5 text-fg/70 transition-transform ${seasonSelectOpen ? 'rotate-180' : ''}`} />
                 </button>
                 {seasonSelectOpen && (
-                  <div className="ot-scroll absolute left-0 top-full z-30 mt-2 max-h-[min(320px,45vh)] min-w-[180px] overflow-y-auto overscroll-contain rounded-xl border border-fg/10 bg-surface-alt py-1 shadow-2xl">
+                  <div className="ot-scroll absolute left-0 top-full z-30 mt-1.5 max-h-[min(300px,45vh)] min-w-[156px] overflow-y-auto overscroll-contain rounded-xl border border-fg/10 bg-surface-alt py-1 shadow-2xl">
                     {detail.seasons.map((s) => (
                       <button
                         key={s}
@@ -653,7 +653,7 @@ export const DetailScreen: React.FC<DetailScreenProps> = ({
                         }}
                         ref={s === selectedSeason ? (el) => el?.scrollIntoView({ block: 'nearest' }) : undefined}
                         style={s === selectedSeason ? { color: 'var(--ot-accent)' } : undefined}
-                        className={`flex w-full items-center px-4 py-2.5 text-left text-[14px] transition cursor-pointer ${
+                        className={`flex w-full items-center px-3.5 py-2 text-left text-[13px] transition cursor-pointer ${
                           s === selectedSeason ? 'bg-fg/[0.06] font-semibold' : 'text-fg/85 hover:bg-fg/[0.08]'
                         }`}
                       >

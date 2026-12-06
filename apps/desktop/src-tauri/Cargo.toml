@@ -1,6 +1,6 @@
 [package]
 name = "opentv-tauri"
-version = "2.1.15"
+version = "2.1.16"
 description = "OpenTV v2 — Native Windows PC wrapper (Tauri v2 + embedded Rust core)"
 authors = ["TECHPOINT Software"]
 edition = "2021"
