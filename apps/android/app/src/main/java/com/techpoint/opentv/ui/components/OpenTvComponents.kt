@@ -55,8 +55,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -656,16 +661,25 @@ fun OpenTvPrimaryButton(
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
     val shape = RoundedCornerShape(12.dp)
+    val focusColor = OpenTvColors.FocusRing
 
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,
         modifier = modifier
             .height(44.dp)
-            .graphicsLayer {
+            .drawWithContent {
+                drawContent()
                 if (focused && ui.isTv) {
-                    scaleX = 1.05f
-                    scaleY = 1.05f
+                    val gap = 3.5.dp.toPx()
+                    val w = 2.dp.toPx()
+                    drawRoundRect(
+                        color = focusColor,
+                        topLeft = Offset(-gap + w / 2, -gap + w / 2),
+                        size = Size(size.width + 2 * gap - w, size.height + 2 * gap - w),
+                        cornerRadius = CornerRadius(15.5.dp.toPx()),
+                        style = Stroke(width = w),
+                    )
                 }
             }
             .clip(shape)
@@ -705,26 +719,20 @@ fun OpenTvGlassButton(
     val focused by interaction.collectIsFocusedAsState()
     val shape = RoundedCornerShape(12.dp)
     val bg = when {
-        focused && ui.isTv -> ui.accent.color
-        focused -> OpenTvColors.fg(0.24f)
+        focused -> OpenTvColors.fg(0.22f)
         selected -> OpenTvColors.fg(0.24f)
         else -> if (OpenTvColors.isLight) OpenTvColors.fg(0.10f) else OpenTvColors.fg(0.15f)
     }
-    val fg = if (focused && ui.isTv) ui.accent.onAccent else OpenTvColors.Content
+    val fg = OpenTvColors.Content
 
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,
         modifier = modifier
             .height(44.dp)
-            .graphicsLayer {
-                if (focused && ui.isTv) {
-                    scaleX = 1.04f
-                    scaleY = 1.04f
-                }
-            }
             .clip(shape)
             .background(bg)
+            .then(if (focused && ui.isTv) Modifier.border(2.dp, OpenTvColors.FocusRing, shape) else Modifier)
             .clickable(interactionSource = interaction, indication = null, onClick = onClick)
             .padding(horizontal = 16.dp),
     ) {
@@ -751,12 +759,13 @@ fun OpenTvRoundIconButton(
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
     val bg = when {
-        focused || useAccentFill -> ui.accent.color
+        useAccentFill -> ui.accent.color
+        focused -> OpenTvColors.fg(0.24f)
         selected -> OpenTvColors.fg(0.28f)
         else -> if (OpenTvColors.isLight) OpenTvColors.fg(0.10f) else OpenTvColors.fg(0.15f)
     }
     val fg = when {
-        focused || useAccentFill -> ui.accent.onAccent
+        useAccentFill -> ui.accent.onAccent
         tintOverride != null -> tintOverride
         else -> OpenTvColors.Content
     }
@@ -767,6 +776,7 @@ fun OpenTvRoundIconButton(
             .size(size)
             .clip(CircleShape)
             .background(bg)
+            .then(if (focused && ui.isTv) Modifier.border(2.dp, OpenTvColors.FocusRing, CircleShape) else Modifier)
             .clickable(interactionSource = interaction, indication = null, onClick = onClick),
     ) {
         Icon(imageVector = icon, contentDescription = contentDescription, tint = fg, modifier = Modifier.size(19.dp))
@@ -1023,8 +1033,12 @@ fun PickerSelect(
                 .clip(shape)
                 .background(if (focused || open) OpenTvColors.GlassFillFocus else OpenTvColors.GlassFill)
                 .border(
-                    width = if (focused) 2.5.dp else 1.dp,
-                    color = if (focused || open || value != "all") ui.accent.color else OpenTvColors.GlassBorder,
+                    width = if (focused) 2.dp else 1.dp,
+                    color = when {
+                        focused -> OpenTvColors.FocusRing
+                        open || value != "all" -> ui.accent.color
+                        else -> OpenTvColors.GlassBorder
+                    },
                     shape = shape,
                 )
                 .focusRequester(buttonFocus)

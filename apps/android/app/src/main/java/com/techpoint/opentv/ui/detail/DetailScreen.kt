@@ -767,17 +767,6 @@ private fun DetailInfoColumn(
                 )
             }
         }
-
-        if (item.director.isNotBlank() || item.cast.isNotEmpty()) {
-            val credit = buildString {
-                if (item.director.isNotBlank()) append("Dirección: ${item.director}")
-                if (item.cast.isNotEmpty()) {
-                    if (isNotEmpty()) append("  ·  ")
-                    append("Reparto: ${item.cast.take(4).joinToString(", ")}")
-                }
-            }
-            Text(credit, style = MaterialTheme.typography.labelMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        }
     }
 }
 

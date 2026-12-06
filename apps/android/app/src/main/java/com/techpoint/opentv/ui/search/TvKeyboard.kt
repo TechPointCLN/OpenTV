@@ -28,9 +28,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -182,21 +187,27 @@ private fun RowScope.TvkKey(
 private fun TvkGoButton(label: String, height: Dp, fontSize: TextUnit, onClick: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
+    val focusColor = OpenTvColors.FocusRing
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(5.dp),
         modifier = Modifier
             .height(height)
             .zIndex(if (focused) 1f else 0f)
-            .graphicsLayer {
-                val s = if (focused) 1.07f else 1f
-                scaleX = s
-                scaleY = s
+            .drawWithContent {
+                drawContent()
+                if (focused) {
+                    val gap = 3.5.dp.toPx()
+                    val w = 2.dp.toPx()
+                    drawRoundRect(
+                        color = focusColor,
+                        topLeft = Offset(-gap + w / 2, -gap + w / 2),
+                        size = Size(size.width + 2 * gap - w, size.height + 2 * gap - w),
+                        cornerRadius = CornerRadius(10.5.dp.toPx()),
+                        style = Stroke(width = w),
+                    )
+                }
             }
-            .clip(RoundedCornerShape(9.dp))
-            // Focus ring around the solid white search button (fixed padding: no layout jump).
-            .background(if (focused) OpenTvColors.FocusRing else Color.Transparent)
-            .padding(2.dp)
             .clip(RoundedCornerShape(7.dp))
             .background(Color.White)
             .clickable(interactionSource = interaction, indication = null, onClick = onClick)

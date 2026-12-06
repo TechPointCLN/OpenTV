@@ -478,25 +478,6 @@ export const DetailScreen: React.FC<DetailScreenProps> = ({
             ))}
           </div>
 
-          {/* Single-line credits (`Dirección · Reparto`) */}
-          {(item.director || (item.cast && item.cast.length > 0)) && (
-            <div className="truncate text-[13.5px] text-fg/60">
-              {item.director && (
-                <>
-                  <span className="font-semibold text-fg/80">Dirección </span>
-                  <span>{item.director}</span>
-                </>
-              )}
-              {item.director && item.cast?.length ? <span className="mx-2 text-fg/30 light:text-faint">·</span> : null}
-              {item.cast && item.cast.length > 0 && (
-                <>
-                  <span className="font-semibold text-fg/80">Reparto </span>
-                  <span>{item.cast.slice(0, 5).join(', ')}</span>
-                </>
-              )}
-            </div>
-          )}
-
           {/* Sinopsis + Leer más */}
           {item.synopsis && (
             <div className="space-y-1 pt-1">

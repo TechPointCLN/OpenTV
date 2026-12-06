@@ -263,15 +263,15 @@ fun TvLeftRail(
                                 if (isLast) down = FocusRequester.Cancel
                             }
                             .clip(RoundedCornerShape(10.dp))
-                            .background(if (focused) ui.accent.color else Color.Transparent)
+                            .background(if (focused) OpenTvColors.fg(0.12f) else Color.Transparent)
+                            .then(if (focused) Modifier.border(2.dp, OpenTvColors.FocusRing, RoundedCornerShape(10.dp)) else Modifier)
                             .clickable(interactionSource = interaction, indication = null) { onSelectTab(tab) },
                     ) {
                         Icon(
                             imageVector = tvRailIcon(tab),
                             contentDescription = tab.label,
                             tint = when {
-                                focused -> ui.accent.onAccent
-                                selected -> OpenTvColors.Content
+                                focused || selected -> OpenTvColors.Content
                                 else -> OpenTvColors.fg(0.62f)
                             },
                             modifier = Modifier.size(20.dp),
@@ -387,27 +387,22 @@ fun TvTopBar(
 
 @Composable
 private fun TvTopIcon(icon: ImageVector, description: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    val ui = LocalOpenTvUi.current
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
+    val bg = if (OpenTvColors.isLight) OpenTvColors.fg(0.10f) else OpenTvColors.fg(0.15f)
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
             .size(30.dp)
             .clip(CircleShape)
-            .background(
-                when {
-                    focused -> ui.accent.color
-                    OpenTvColors.isLight -> OpenTvColors.fg(0.10f)
-                    else -> OpenTvColors.fg(0.15f)
-                },
-            )
+            .background(if (focused) OpenTvColors.fg(0.24f) else bg)
+            .then(if (focused) Modifier.border(2.dp, OpenTvColors.FocusRing, CircleShape) else Modifier)
             .clickable(interactionSource = interaction, indication = null, onClick = onClick),
     ) {
         Icon(
             imageVector = icon,
             contentDescription = description,
-            tint = if (focused) ui.accent.onAccent else OpenTvColors.Content,
+            tint = OpenTvColors.Content,
             modifier = Modifier.size(15.dp),
         )
     }
@@ -599,8 +594,8 @@ private fun ProfileAvatarButton(
         modifier = modifier
             .clip(CircleShape)
             .border(
-                width = if (focused) 2.5.dp else 0.dp,
-                color = if (focused) ui.accent.color else Color.Transparent,
+                width = if (focused) 2.dp else 0.dp,
+                color = if (focused) OpenTvColors.FocusRing else Color.Transparent,
                 shape = CircleShape,
             )
             .clickable(interactionSource = interaction, indication = null, onClick = onClick),

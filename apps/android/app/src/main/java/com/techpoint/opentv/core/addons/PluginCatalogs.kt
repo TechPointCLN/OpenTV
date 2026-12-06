@@ -302,16 +302,6 @@ object PluginCatalogs {
             kind = "stremio",
         ),
         CommunityPlugin(
-            id = "cncverse",
-            name = "CNCVerse",
-            url = "https://cncverse.dpdns.org/manifest.json",
-            description = "Catálogos y fuentes de películas y series por enlace directo HTTP",
-            category = "directas",
-            kind = "stremio",
-            logo = "https://raw.githubusercontent.com/NivinCNC/CNCVerse-Bridge/refs/heads/main/logo.png",
-            tvEssential = true,
-        ),
-        CommunityPlugin(
             id = "notorrent",
             name = "NoTorrent",
             url = "https://addon.notorrent2.workers.dev/manifest.json",

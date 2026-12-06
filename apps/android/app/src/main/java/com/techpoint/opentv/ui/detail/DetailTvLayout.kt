@@ -13,6 +13,8 @@ import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -225,25 +227,24 @@ internal fun DetailTvContent(
             Box(Modifier.fillMaxSize().background(vScrim))
         }
 
-        // Text block: x=60, width 440, bottom-anchored ~14dp higher so the title/info
-        // breathe before the episodes / "Quizás te guste" section.
+        // Text block: x=60, width 490, bottom-anchored so title + score, inline meta/genres, and SINOPSIS breathe.
         Box(
             contentAlignment = Alignment.BottomStart,
             modifier = Modifier
                 .offset(x = TvSidePad)
-                .width(440.dp)
-                .height(214.dp),
+                .width(490.dp)
+                .height(216.dp),
         ) {
             TvInfoBlock(item = item, seasonsCount = detail.seasons.size)
         }
 
-        // Action bar at y=226, same order as PC (`DetailScreen.tsx`):
+        // Action bar at y=228, same order as PC (`DetailScreen.tsx`):
         // [▶ Reproducir] [☰ Fuentes] | [♡] [🔖]  (no Descargar on TV).
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             modifier = Modifier
-                .offset(x = TvSidePad, y = 226.dp)
+                .offset(x = TvSidePad, y = 228.dp)
                 .height(46.dp),
         ) {
             if (hasSourcePlugins) {
@@ -411,6 +412,7 @@ private fun TvLoading() {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun TvInfoBlock(item: MediaItem, seasonsCount: Int) {
     var synopsisOpen by remember(item.id) { mutableStateOf(false) }
@@ -438,18 +440,41 @@ private fun TvInfoBlock(item: MediaItem, seasonsCount: Int) {
             item.title.length > 22 -> 25.sp
             else -> 32.sp
         }
-        Text(
-            text = item.title,
-            style = TextStyle(
-                fontSize = titleSize,
-                lineHeight = titleSize * 1.12f,
-                fontWeight = FontWeight.Bold,
-                color = OpenTvColors.Content,
-                shadow = Shadow(color = if (OpenTvColors.isLight) Color.Transparent else Color(0x8C000000), offset = Offset(0f, 2f), blurRadius = 18f),
-            ),
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-        )
+        val hasScore = item.score.isNotBlank() && !Regex("""^[\s—–-]*$""").matches(item.score)
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text(
+                text = item.title,
+                style = TextStyle(
+                    fontSize = titleSize,
+                    lineHeight = titleSize * 1.12f,
+                    fontWeight = FontWeight.Bold,
+                    color = OpenTvColors.Content,
+                    shadow = Shadow(color = if (OpenTvColors.isLight) Color.Transparent else Color(0x8C000000), offset = Offset(0f, 2f), blurRadius = 18f),
+                ),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+            if (hasScore) {
+                Box(
+                    modifier = Modifier
+                        .clip(TvPillShape)
+                        .background(OpenTvColors.fg(0.13f))
+                        .padding(horizontal = 9.dp, vertical = 3.5.dp),
+                ) {
+                    Text(
+                        text = "★ ${item.score}",
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = OpenTvColors.Content,
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
 
         val isSeriesLike = seasonsCount > 0 || item.type == "series" || item.type == "anime"
         val meta = buildList {
@@ -461,39 +486,50 @@ private fun TvInfoBlock(item: MediaItem, seasonsCount: Int) {
             if (isSeriesLike && seasonsCount > 0) add("$seasonsCount ${if (seasonsCount == 1) "temporada" else "temporadas"}")
         }
         val displayGenres = remember(item.genres) { item.genres.map(::genreEs).filter { it.isNotBlank() }.distinct().take(3) }
-        // Meta + categorías debajo del título (máx. 3), sin resolución.
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            if (meta.isNotEmpty()) {
-                Text(
-                    text = meta.joinToString(" · "),
-                    fontSize = 13.5.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = OpenTvColors.fg(0.702f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            if (displayGenres.isNotEmpty()) {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    displayGenres.forEach { g ->
-                        Box(
-                            modifier = Modifier
-                                .clip(TvPillShape)
-                                .background(OpenTvColors.fg(0.102f))
-                                .padding(horizontal = 9.dp, vertical = 3.dp),
-                        ) {
-                            Text(g, fontSize = 10.5.sp, color = OpenTvColors.fg(0.8f), maxLines = 1)
-                        }
+        // Inline meta + category chips on the same row, matching PC `DetailScreen.tsx`.
+        if (meta.isNotEmpty() || displayGenres.isNotEmpty()) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                if (meta.isNotEmpty()) {
+                    Text(
+                        text = meta.joinToString(" · "),
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = OpenTvColors.fg(0.702f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.align(Alignment.CenterVertically).padding(end = 2.dp),
+                    )
+                }
+                displayGenres.forEach { g ->
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.CenterVertically)
+                            .clip(TvPillShape)
+                            .background(OpenTvColors.fg(0.102f))
+                            .padding(horizontal = 9.dp, vertical = 3.dp),
+                    ) {
+                        Text(g, fontSize = 10.5.sp, color = OpenTvColors.fg(0.8f), maxLines = 1)
                     }
                 }
             }
         }
 
         if (item.synopsis.isNotBlank()) {
+            Spacer(Modifier.height(1.dp))
+            Text(
+                text = "SINOPSIS",
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 1.4.sp,
+                color = OpenTvColors.fg(0.45f),
+            )
             Text(
                 text = item.synopsis,
-                fontSize = 13.sp,
-                lineHeight = 18.5.sp,
+                fontSize = 12.5.sp,
+                lineHeight = 17.5.sp,
                 color = OpenTvColors.fg(0.82f), // white @ 82%
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
@@ -518,7 +554,7 @@ private fun TvInfoBlock(item: MediaItem, seasonsCount: Int) {
     }
 }
 
-/** Small "Leer más" pill: white fill on focus, no extra card around it. */
+/** Small "Leer más" pill: crisp white focus frame, no solid white fill. */
 @Composable
 private fun TvReadMoreButton(
     text: String,
@@ -530,17 +566,12 @@ private fun TvReadMoreButton(
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
-            .graphicsLayer {
-                val sc = if (focused) 1.05f else 1f
-                scaleX = sc
-                scaleY = sc
-            }
             .height(24.dp)
             .clip(TvSeasonShape)
-            .background(if (focused) OpenTvColors.Content else OpenTvColors.fg(0.129f))
+            .background(OpenTvColors.fg(if (focused) 0.22f else 0.129f))
             .border(
                 width = if (focused) 2.dp else 1.dp,
-                color = if (focused) Color.White else OpenTvColors.fg(0.20f),
+                color = if (focused) OpenTvColors.FocusRing else OpenTvColors.fg(0.20f),
                 shape = TvSeasonShape,
             )
             .clickable(interactionSource = interaction, indication = null, onClick = onClick)
@@ -550,7 +581,7 @@ private fun TvReadMoreButton(
             text = text,
             fontSize = 11.5.sp,
             fontWeight = FontWeight.Bold,
-            color = if (focused) OpenTvColors.OnContent else OpenTvColors.Content,
+            color = OpenTvColors.Content,
             maxLines = 1,
         )
     }
