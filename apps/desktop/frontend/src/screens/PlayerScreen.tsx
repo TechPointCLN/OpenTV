@@ -37,7 +37,8 @@ import type {
 } from '../types/models';
 import { fetchExternalSubtitles } from '../services/stremio';
 import { forTitle, rankSources, recordSourceHealth, runtimeMinutesOf, torrentRaceAlternatives } from '../services/sourceRanker';
-import { describeSearch, getSourceSearch, peekSourceSearch } from '../services/sourceSearch';
+import { describeSearch, getSourceSearch, peekSourceSearch, type SourceSearch } from '../services/sourceSearch';
+import { classifyTitle, recordPlayOutcome } from '../services/sourceIntelligence';
 import {
   buildCompatStreamUrl,
   pickPreferredAudioIndex,
@@ -378,6 +379,19 @@ export const PlayerScreen: React.FC<PlayerScreenProps> = ({
   const [epSeasonFilter, setEpSeasonFilter] = useState<number>(session.episode?.season || 1);
 
   const [sourcesOpen, setSourcesOpen] = useState<boolean>(false);
+  const [screenFit, setScreenFit] = useState<'contain' | 'cover' | 'stretch'>(() =>
+    playbackPrefs.screenFormat === 'cover' ? 'cover' : playbackPrefs.screenFormat === '16-9' ? 'stretch' : 'contain',
+  );
+  const [hasMoreWaves, setHasMoreWaves] = useState<boolean>(false);
+  const activeSearchRef = useRef<SourceSearch | null>(null);
+  const playSuccessRecordedRef = useRef<string>('');
+  const activeProviders = useMemo(
+    () =>
+      plugins
+        .filter((p) => !p.disabled && (p.hasStream || p.kind === 'kino-js'))
+        .map((p) => ({ id: p.id, name: p.name })),
+    [plugins],
+  );
 
   const [extSubs, setExtSubs] = useState<ExternalSubtitle[]>([]);
   const [activeSubId, setActiveSubId] = useState<string>('off');
@@ -523,20 +537,25 @@ export const PlayerScreen: React.FC<PlayerScreenProps> = ({
   // eslint-disable-next-line react-hooks/exhaustive-deps -- reset only on real episode switches, not when session is enriched with lazy-loaded episodes.
   }, [session.item.id, session.episode?.id, session.episode?.season, session.episode?.number]);
 
-  // In-player source search: Stremio + JS plugins arrive progressively, the auto-pick waits a
-  // bounded time for direct streams, and anything arriving later joins the picker/fallbacks.
+  // In-player source search: Stremio + JS plugins arrive in adaptive waves, auto-pick cancels
+  // remaining waves on play (Kill on Play), and opening "Buscar fuentes" expands on demand.
   useEffect(() => {
     if (session.offlineUrl || session.item.id.startsWith('local:')) return;
     const autoPick = !session.chosen;
     // Re-armed on every run: the reset effect above puts `activeSource` back to `session.chosen`.
     awaitingPickRef.current = autoPick;
     const search = autoPick
-      ? getSourceSearch(session.item, session.episode, pluginsRef.current)
+      ? getSourceSearch(session.item, session.episode, pluginsRef.current, undefined, 'autoplay')
       : peekSourceSearch(session.item, session.episode, pluginsRef.current);
-    if (!search) return;
+    activeSearchRef.current = search;
+    if (!search) {
+      setHasMoreWaves(true);
+      return;
+    }
     let alive = true;
     const isEpisode = Boolean(session.episode);
     const runtimeMin = runtimeMinutesOf(session.item, session.episode);
+    const category = classifyTitle(session.item);
     const capable = isCapablePc();
     let rankedFor = -1;
     let ranked: StreamSource[] = [];
@@ -546,15 +565,16 @@ export const PlayerScreen: React.FC<PlayerScreenProps> = ({
       if (!alive) return;
       const st = search.state;
       setSearchPending(!(st.stremioDone && st.jsDone));
+      setHasMoreWaves(st.hasMoreWaves);
       const count = st.raw.length;
       if (count !== rankedFor) {
-        ranked = rankSources(st.raw, forTitle(sourcePrefsRef.current, session.item), isEpisode, undefined, runtimeMin);
+        ranked = rankSources(st.raw, forTitle(sourcePrefsRef.current, session.item), isEpisode, undefined, runtimeMin, category);
         rankedFor = count;
-        // After the pick (or for a manual pick), late sources only extend the picker and fallbacks.
+        // After the pick (or when "Buscar fuentes" expands waves), update the picker and fallbacks.
         if (!awaitingPickRef.current && ranked.length > 0) setRankedSources(ranked);
       }
       if (!awaitingPickRef.current) return;
-      const prog = describeSearch(st, forTitle(sourcePrefsRef.current, session.item), isEpisode, Date.now(), capable, ranked);
+      const prog = describeSearch(st, forTitle(sourcePrefsRef.current, session.item), isEpisode, Date.now(), capable, ranked, category);
       if (!prog.ready) {
         setStatusMsg(prog.status);
         return;
@@ -569,6 +589,8 @@ export const PlayerScreen: React.FC<PlayerScreenProps> = ({
         setLoading(false);
         return;
       }
+      // Kill on Play: stop remaining slow waves immediately so playback gets full CPU/network.
+      search.cancel();
       setRankedSources(prog.ranked);
       sourceIndexRef.current = 0;
       triedSourceIdsRef.current = new Set([best.id]);
@@ -586,6 +608,43 @@ export const PlayerScreen: React.FC<PlayerScreenProps> = ({
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps -- run only on real playback switches, not when the session is enriched with lazy-loaded episodes.
   }, [session.item.id, session.episode?.id, session.episode?.season, session.episode?.number, session.chosen?.id, session.offlineUrl]);
+
+  // Record a positive playback outcome once the active source has played smoothly for >= 30 s.
+  useEffect(() => {
+    if (!activeSource) return;
+    if (playSuccessRecordedRef.current === activeSource.id) return;
+    const id = window.setInterval(() => {
+      if (currentTimeRef.current >= 30 && playSuccessRecordedRef.current !== activeSource.id) {
+        playSuccessRecordedRef.current = activeSource.id;
+        recordPlayOutcome(activeSource.addonId, classifyTitle(session.item), true);
+        window.clearInterval(id);
+      }
+    }, 3000);
+    return () => window.clearInterval(id);
+  }, [activeSource, session.item]);
+
+  // When the user opens "Buscar fuentes" in the player, expand any waves stopped by Kill on Play.
+  useEffect(() => {
+    if (!sourcesOpen || session.offlineUrl || session.item.id.startsWith('local:')) return;
+    let search = activeSearchRef.current;
+    if (!search) {
+      search = getSourceSearch(session.item, session.episode, pluginsRef.current, undefined, 'full');
+      activeSearchRef.current = search;
+      const isEpisode = Boolean(session.episode);
+      const runtimeMin = runtimeMinutesOf(session.item, session.episode);
+      const category = classifyTitle(session.item);
+      const unsub = search.subscribe((st) => {
+        setSearchPending(!(st.stremioDone && st.jsDone));
+        setHasMoreWaves(st.hasMoreWaves);
+        const ranked = rankSources(st.raw, forTitle(sourcePrefsRef.current, session.item), isEpisode, undefined, runtimeMin, category);
+        if (ranked.length > 0) setRankedSources(ranked);
+      });
+      return () => unsub();
+    }
+    if (search.state.hasMoreWaves) {
+      search.expandSearch({ mode: 'full' });
+    }
+  }, [sourcesOpen, session.item, session.episode, session.offlineUrl]);
 
   // Sync player volume with OS system volume (desktop/Tauri), including external system changes.
   const volumeRef = useRef(volume);
@@ -1555,19 +1614,30 @@ export const PlayerScreen: React.FC<PlayerScreenProps> = ({
   // Start the next episode's source search in the background during the last 2 minutes
   // (no torrent is started; ranked sources are cached so switching episodes is instant).
   const playbackSec = currentTimeRef.current;
-  const inPreloadWindow = Boolean(nextEpisode) && effectiveDuration > 180 && playbackSec > 0 && effectiveDuration - playbackSec <= 120;
+  const inPreloadWindow =
+    Boolean(nextEpisode) &&
+    !loading &&
+    effectiveDuration > 180 &&
+    playbackSec > 0 &&
+    (playbackSec / effectiveDuration >= 0.85 || effectiveDuration - playbackSec <= 120);
   useEffect(() => {
     if (!inPreloadWindow || !nextEpisode) return;
     if (preloadingNextRef.current === nextEpisode.id) return;
     preloadingNextRef.current = nextEpisode.id;
-    const search = getSourceSearch(item, nextEpisode, plugins);
+    // Prefer the winning provider first for a lightweight, silent E+1 pre-resolution.
+    const winnerId = activeSource?.addonId || '';
+    const winnerOnly = winnerId ? plugins.filter((p) => !p.disabled && p.id === winnerId) : [];
+    const targetPlugins = winnerOnly.length > 0 ? winnerOnly : plugins;
+    const search = getSourceSearch(item, nextEpisode, targetPlugins, undefined, 'autoplay');
     const titlePrefs = forTitle(sourcePrefs, item);
     const runtimeMin = runtimeMinutesOf(item, nextEpisode);
+    const category = classifyTitle(item);
     const unsub = search.subscribe((st) => {
       if (st.raw.length === 0) return;
-      const ranked = rankSources(st.raw, titlePrefs, true, undefined, runtimeMin);
+      const ranked = rankSources(st.raw, titlePrefs, true, undefined, runtimeMin, category);
       if (ranked.length > 0) {
         preloadedNextRef.current = { episodeId: nextEpisode.id, chosen: ranked[0], ranked };
+        search.cancel();
       }
     });
     return () => unsub();
@@ -2121,10 +2191,10 @@ export const PlayerScreen: React.FC<PlayerScreenProps> = ({
   const showHud = hudVisible || !playing || subsOpen || audioOpen || episodesOpen || loading || Boolean(errorMsg);
 
   const videoObjectClass =
-    playbackPrefs.screenFormat === 'cover'
+    screenFit === 'cover'
       ? 'h-full w-full bg-black object-cover'
-      : playbackPrefs.screenFormat === '16-9'
-      ? 'aspect-video max-h-full max-w-full bg-black object-fill'
+      : screenFit === 'stretch'
+      ? 'h-full w-full bg-black object-fill'
       : playbackPrefs.screenFormat === '4-3'
       ? 'aspect-[4/3] max-h-full max-w-full bg-black object-fill'
       : 'h-full w-full bg-black object-contain';
@@ -2562,11 +2632,11 @@ export const PlayerScreen: React.FC<PlayerScreenProps> = ({
               </button>
             )}
 
-            {rankedSources.length > 0 && !offlineUrl && (
+            {!offlineUrl && !session.item.id.startsWith('local:') && (
               <button
                 type="button"
                 onClick={() => setSourcesOpen(true)}
-                title="Cambiar fuente"
+                title="Buscar fuentes"
                 className="flex h-11 w-11 items-center justify-center rounded-full text-white/90 transition hover:bg-white/14 cursor-pointer"
               >
                 <Shuffle className="h-5 w-5" />
@@ -2633,6 +2703,38 @@ export const PlayerScreen: React.FC<PlayerScreenProps> = ({
               </button>
             </div>
           )}
+
+          {/* Subtle screen fit selector tucked inside the Audio drawer (no extra player button) */}
+          <div className="border-b border-white/[0.08] px-4 py-3.5">
+            <div className="mb-2 text-[11.5px] font-semibold tracking-wider text-white/45 uppercase">
+              Pantalla
+            </div>
+            <div className="grid grid-cols-3 gap-1.5">
+              {(
+                [
+                  ['contain', 'Original'],
+                  ['cover', 'Llenar'],
+                  ['stretch', 'Estirar'],
+                ] as const
+              ).map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => {
+                    setScreenFit(id);
+                    notify(`Pantalla: ${label}`);
+                  }}
+                  className={`rounded-lg border px-2.5 py-2 text-[12.5px] font-semibold transition cursor-pointer ${
+                    screenFit === id
+                      ? 'border-white/35 bg-white/16 text-white'
+                      : 'border-white/[0.07] bg-white/[0.04] text-white/65 hover:bg-white/[0.09] hover:text-white'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
 
           <div className="ot-scroll flex-1 space-y-1 overflow-y-auto p-4">
             {audioTracks.length > 0 ? (
@@ -2974,9 +3076,21 @@ export const PlayerScreen: React.FC<PlayerScreenProps> = ({
           title={titleHeading}
           sources={rankedSources}
           loading={searchPending}
+          isEpisode={Boolean(session.episode)}
+          providers={activeProviders}
+          hasMoreWaves={hasMoreWaves}
+          onSearchDirective={(directive) => {
+            activeSearchRef.current?.expandSearch(directive);
+          }}
           onSelect={(src) => {
             setSourcesOpen(false);
-            if (src.id !== activeSource?.id) notify('Cambiando de fuente…');
+            activeSearchRef.current?.cancel();
+            if (activeSource && src.id !== activeSource.id) {
+              if (currentTimeRef.current < 30 && playSuccessRecordedRef.current !== activeSource.id) {
+                recordPlayOutcome(activeSource.addonId, classifyTitle(session.item), false);
+              }
+              notify('Cambiando de fuente…');
+            }
             awaitingPickRef.current = false;
             setErrorMsg('');
             setLoading(true);

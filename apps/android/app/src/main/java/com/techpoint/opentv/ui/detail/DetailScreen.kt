@@ -74,6 +74,7 @@ import com.techpoint.opentv.core.model.SourcePrefs
 import com.techpoint.opentv.core.model.StreamSource
 import com.techpoint.opentv.core.model.TitleDetail
 import com.techpoint.opentv.core.model.WatchProgress
+import com.techpoint.opentv.core.ranking.SourceIntelligence
 import com.techpoint.opentv.core.ranking.SourceRanker
 import com.techpoint.opentv.service.DeviceMediaCaps
 import com.techpoint.opentv.service.RustServiceBridge
@@ -227,13 +228,22 @@ fun DetailScreen(
     suspend fun loadRankedSources(
         ep: Episode?,
         progressive: Boolean = false,
+        mode: String = "full",
+        providerId: String? = null,
     ): List<StreamSource> {
-        val cacheKey = "${detail.item.id}_${ep?.id ?: "movie"}"
-        cachedSources(ep)?.let {
-            sources = it
-            loadingSources = false
-            warmTorrentsIfOffered(it)
-            return it
+        val category = SourceIntelligence.classifyTitle(detail.item)
+        val intelKey = SourceIntelligence.cacheKey(detail.item.id, ep?.season ?: 0, ep?.number ?: 0)
+        if (mode == "full" && providerId == null) {
+            SourceIntelligence.getCachedSources(intelKey)?.let {
+                sources = it
+                loadingSources = false
+                return it
+            }
+            cachedSources(ep)?.let {
+                sources = it
+                loadingSources = false
+                return it
+            }
         }
 
         fun rankNow(list: List<StreamSource>) = SourceRanker.rank(
@@ -243,50 +253,72 @@ fun DetailScreen(
             isEpisode = ep != null,
             isLowMemory = ui.isLowSpec,
             runtimeMin = SourceRanker.runtimeMinutesOf(detail.item, ep),
+            category = category,
         )
 
         loadingSources = true
-        sources = emptyList()
-        val stremioSoFar = java.util.Collections.synchronizedList(mutableListOf<StreamSource>())
+        val stremioSoFar = java.util.Collections.synchronizedList(
+            if (mode == "full" && providerId == null) mutableListOf<StreamSource>() else sources.toMutableList(),
+        )
         val jsSoFar = java.util.Collections.synchronizedList(mutableListOf<StreamSource>())
+        if (mode == "full" && providerId == null) sources = emptyList()
         fun combinedSnapshot(): List<StreamSource> =
             synchronized(stremioSoFar) { stremioSoFar.toList() } + synchronized(jsSoFar) { jsSoFar.toList() }
-        val stremioJob = scope.async {
-            stremio.fetchStreams(detail.item, ep, plugins) { found ->
+
+        val stremioJob: kotlinx.coroutines.Deferred<List<StreamSource>>? = if (mode == "direct") null else scope.async {
+            val targets = when {
+                providerId != null -> plugins.filter { !it.disabled && it.id == providerId && it.hasStream && it.kind != "kino-js" }
+                else -> plugins.filter { !it.disabled && it.hasStream && it.kind != "kino-js" }
+            }
+            if (targets.isEmpty()) emptyList()
+            else stremio.fetchStreams(detail.item, ep, targets) { found ->
                 if (found.isNotEmpty()) {
                     stremioSoFar.addAll(found)
                     if (progressive) sources = rankNow(combinedSnapshot())
                 }
             }
         }
-        val jsJob = scope.async {
-            // Site plugins try several servers inside `resolve` (up to ~60 s); the picker shows
-            // each plugin's streams as soon as it answers.
-            withTimeoutOrNull(70_000L) {
-                jsPlugins.fetchStreamsForTitle(detail.item, ep?.season ?: 0, ep?.number ?: 0, plugins) { _, found, _ ->
-                    if (progressive && found.isNotEmpty()) {
-                        jsSoFar.addAll(found)
-                        sources = rankNow(combinedSnapshot())
+        val jsJob: kotlinx.coroutines.Deferred<List<StreamSource>>? = if (mode == "torrents") null else scope.async {
+            val targets = when {
+                providerId != null -> plugins.filter { !it.disabled && it.id == providerId && it.kind == "kino-js" }
+                else -> jsPlugins.activePlugins(plugins)
+            }
+            if (targets.isEmpty()) return@async emptyList()
+            val waves = if (providerId != null) {
+                SourceIntelligence.PluginWaves(targets, emptyList(), emptyList(), emptyList())
+            } else {
+                SourceIntelligence.planPluginWaves(targets, category, ignoreCooldown = true)
+            }
+            val collected = mutableListOf<StreamSource>()
+            withTimeoutOrNull(if (ui.isLowSpec) 35_000L else 50_000L) {
+                for (wave in listOf(waves.wave1, waves.wave2, waves.wave3)) {
+                    if (wave.isEmpty()) continue
+                    collected += jsPlugins.fetchStreamsForSubset(
+                        detail.item,
+                        ep?.season ?: 0,
+                        ep?.number ?: 0,
+                        wave,
+                        plugins,
+                    ) { _, found, _ ->
+                        if (progressive && found.isNotEmpty()) {
+                            jsSoFar.addAll(found)
+                            sources = rankNow(combinedSnapshot())
+                        }
                     }
                 }
-            }.orEmpty()
+            }
+            collected
         }
 
-        val stremioList = stremioJob.await()
-        synchronized(stremioSoFar) {
-            stremioSoFar.clear()
-            stremioSoFar.addAll(stremioList)
-        }
-        warmTorrentsIfOffered(stremioList)
-        val snapAfterStremio = combinedSnapshot()
-        if (progressive && snapAfterStremio.isNotEmpty()) {
-            sources = rankNow(snapAfterStremio)
-        }
-        val ranked = rankNow(stremioList + jsJob.await())
+        val stremioList = stremioJob?.await().orEmpty()
+        val jsList = jsJob?.await().orEmpty()
+        val deduped = (combinedSnapshot() + stremioList + jsList)
+            .distinctBy { it.url.ifBlank { it.infoHash }.ifBlank { it.id } }
+        val ranked = rankNow(deduped)
         sources = ranked
-        warmTorrentsIfOffered(ranked)
-        if (ranked.isNotEmpty()) {
-            sourcesCache[cacheKey] = System.currentTimeMillis() to ranked
+        if (ranked.isNotEmpty() && mode == "full" && providerId == null) {
+            sourcesCache["${detail.item.id}_${ep?.id ?: "movie"}"] = System.currentTimeMillis() to ranked
+            SourceIntelligence.putCachedSources(intelKey, ranked)
         }
         loadingSources = false
         return ranked
@@ -548,7 +580,7 @@ fun DetailScreen(
                             }
                             item {
                                 OpenTvGlassButton(
-                                    text = "Cambiar fuentes",
+                                    text = "Buscar fuentes",
                                     icon = Icons.Rounded.FilterList,
                                     onClick = { triggerPlay(defaultEpisode, forcePicker = true) },
                                 )
@@ -644,16 +676,31 @@ fun DetailScreen(
 
         if (pickerOpen) {
             val subTitle = pickerEpisode?.let { "${item.title} · T${it.season}E${it.number}" } ?: item.title
+            val activeProviders = remember(plugins) {
+                plugins.filter { !it.disabled && (it.hasStream || it.kind == "kino-js") }
+                    .map { it.id to it.name }
+            }
             SourcePickerDialog(
                 title = subTitle,
                 sources = sources,
                 loading = loadingSources,
+                isEpisode = pickerEpisode != null,
+                providers = activeProviders,
+                onSearchDirective = { mode, providerId ->
+                    activeFetchJob?.cancel()
+                    activeFetchJob = scope.launch {
+                        loadRankedSources(pickerEpisode, progressive = true, mode = mode, providerId = providerId)
+                    }
+                },
                 onSelect = { src ->
+                    activeFetchJob?.cancel()
+                    jsPlugins.releaseForPlayback()
                     pickerOpen = false
                     playChosen(pickerEpisode, src, sources)
                 },
                 onDismiss = {
                     activeFetchJob?.cancel()
+                    jsPlugins.releaseForPlayback()
                     loadingSources = false
                     pickerOpen = false
                 },

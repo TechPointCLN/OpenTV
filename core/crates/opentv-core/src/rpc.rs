@@ -10,6 +10,7 @@ use axum::{Json, Router};
 use serde_json::{json, Map, Value};
 use tower_http::cors::{AllowOrigin, Any, CorsLayer};
 
+use crate::js_sandbox;
 use crate::live_sources;
 use crate::m3u;
 use crate::mpv;
@@ -626,6 +627,16 @@ pub async fn dispatch(state: &ServiceState, method: &str, params: &Value) -> Val
         "pluginFetch" => {
             let res = plugin_fetch::plugin_fetch(&state.dns, params).await;
             ok(res)
+        }
+
+        "jsPluginCall" => {
+            let res = js_sandbox::run_plugin_call(&state.dns, params).await;
+            ok(res)
+        }
+
+        "jsPluginRelease" => {
+            js_sandbox::release_all_workers();
+            ok(json!({ "ok": true }))
         }
 
         "netguardCheck" => {

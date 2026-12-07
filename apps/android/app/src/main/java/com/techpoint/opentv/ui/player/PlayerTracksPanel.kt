@@ -97,6 +97,7 @@ internal fun PlayerTracksPanel(
     subtitleDelayMs: Long = 0L,
     canSyncSubtitles: Boolean = false,
     nightMode: Boolean = false,
+    aspectMode: String = "fit",
     speed: Float,
     searchingMoreSubs: Boolean,
     translatingSub: Boolean = false,
@@ -113,6 +114,7 @@ internal fun PlayerTracksPanel(
     onSubtitleDelay: (Long) -> Unit = {},
     onSyncSubtitleNow: () -> Unit = {},
     onToggleNightMode: () -> Unit = {},
+    onAspectMode: (String) -> Unit = {},
     onSpeed: (Float) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -204,6 +206,21 @@ internal fun PlayerTracksPanel(
                     selected = nightMode,
                 ) { onToggleNightMode() },
             )
+            add(PanelEntry("o:screen", "Pantalla", onClick = null))
+            listOf(
+                Triple("fit", "Original", "Proporción real del video"),
+                Triple("zoom", "Llenar", "Sin barras negras"),
+                Triple("fill", "Estirar", "Ajustar a toda la pantalla"),
+            ).forEach { (id, label, desc) ->
+                add(
+                    PanelEntry(
+                        key = "o:aspect:$id",
+                        primary = label,
+                        secondary = desc,
+                        selected = aspectMode == id,
+                    ) { onAspectMode(id) },
+                )
+            }
             if (canSyncSubtitles) {
                 add(PanelEntry("o:synccap", "Sincronía (${SubtitleSync.formatDelay(subtitleDelayMs)})", onClick = null))
                 add(

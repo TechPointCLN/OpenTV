@@ -218,16 +218,17 @@ class OpenTvPlayer(
 
         val dataSourceFactory = DefaultDataSource.Factory(context, httpFactory)
 
-        // Adaptive LoadControl: lean RAM budget on 1 GB Fire TV, generous buffer on phones
+        // Adaptive LoadControl: lean RAM budget on 1 GB Fire TV, fast first-frame startup (800-900 ms)
+        // while keeping conservative rebuffer thresholds (2.5-3.0 s) for smooth playback.
         val loadControl = if (isLowMemory) {
             DefaultLoadControl.Builder()
-                .setBufferDurationsMs(12_000, 24_000, 1_500, 3_000)
+                .setBufferDurationsMs(12_000, 24_000, 900, 3_000)
                 .setTargetBufferBytes(16 * 1024 * 1024)
                 .setPrioritizeTimeOverSizeThresholds(false)
                 .build()
         } else {
             DefaultLoadControl.Builder()
-                .setBufferDurationsMs(20_000, 50_000, 1_200, 2_500)
+                .setBufferDurationsMs(20_000, 50_000, 800, 2_500)
                 .setTargetBufferBytes(48 * 1024 * 1024)
                 .build()
         }

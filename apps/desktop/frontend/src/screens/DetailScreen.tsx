@@ -23,7 +23,8 @@ import type {
 import { loadSeasonEpisodes, loadTitleDetail } from '../services/stremio';
 import { mergeSeasonEpisodes } from '../services/tmdbDetail';
 import { peekLocalized } from '../services/localize';
-import { getSourceSearch, type SourceSearch } from '../services/sourceSearch';
+import { getSourceSearch, type SearchMode, type SourceSearch } from '../services/sourceSearch';
+import { classifyTitle } from '../services/sourceIntelligence';
 import { formatDuration, localizedGenres } from '../services/locales';
 import { forTitle, rankSources, runtimeMinutesOf } from '../services/sourceRanker';
 import { desktopApi, resizedImageUrl } from '../services/tauri';
@@ -131,10 +132,19 @@ export const DetailScreen: React.FC<DetailScreenProps> = ({
 
   const [sources, setSources] = useState<StreamSource[]>([]);
   const [loadingSources, setLoadingSources] = useState(false);
+  const [hasMoreWaves, setHasMoreWaves] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [pickerEp, setPickerEp] = useState<Episode | null>(null);
   /** Unsubscribes the picker from the running source search. */
   const unwatchRef = useRef<(() => void) | null>(null);
+  const activeSearchRef = useRef<SourceSearch | null>(null);
+  const activeProviders = useMemo(
+    () =>
+      plugins
+        .filter((p) => !p.disabled && (p.hasStream || p.kind === 'kino-js'))
+        .map((p) => ({ id: p.id, name: p.name })),
+    [plugins],
+  );
   const stopWatching = useCallback(() => {
     unwatchRef.current?.();
     unwatchRef.current = null;
@@ -317,17 +327,28 @@ export const DetailScreen: React.FC<DetailScreenProps> = ({
    * Follows the shared progressive search for this title (the player reuses it, so slow
    * JS plugins answering later still reach the player). Resolves with the final ranking.
    */
-  const watchSources = (ep: Episode | null): Promise<StreamSource[]> => {
+  const watchSources = (ep: Episode | null, mode: SearchMode = 'full'): Promise<StreamSource[]> => {
     stopWatching();
-    const search = getSourceSearch(item, ep, plugins);
+    const search = getSourceSearch(item, ep, plugins, undefined, mode);
+    activeSearchRef.current = search;
+    const category = classifyTitle(item);
     setSources([]);
     setLoadingSources(!search.done);
+    setHasMoreWaves(search.state.hasMoreWaves);
     return new Promise((resolve) => {
       unwatchRef.current = search.subscribe((st) => {
-        const ranked = rankSources(st.raw, forTitle(sourcePrefs, item), ep !== null, undefined, runtimeMinutesOf(item, ep));
+        const ranked = rankSources(
+          st.raw,
+          forTitle(sourcePrefs, item),
+          ep !== null,
+          undefined,
+          runtimeMinutesOf(item, ep),
+          category,
+        );
         setSources(ranked);
         const done = st.stremioDone && st.jsDone;
         setLoadingSources(!done);
+        setHasMoreWaves(st.hasMoreWaves);
         if (!done) return;
         // Say which plugin failed and why, instead of an empty list without a reason.
         if (st.failures.length > 0 && !reportedFailures.has(search)) {
@@ -544,14 +565,14 @@ export const DetailScreen: React.FC<DetailScreenProps> = ({
                   )}
                 </button>
 
-              {/* Cambiar fuentes: every source with its language, quality and subtitles */}
+              {/* Buscar fuentes: smart interactive source picker */}
               <button
                 type="button"
                 onClick={() => triggerPlay(defaultEpisode, true)}
                 className="flex h-[48px] items-center gap-2.5 rounded-[10px] bg-white/[0.15] px-5 text-[14.5px] font-semibold text-fg transition duration-150 hover:-translate-y-0.5 hover:bg-white/[0.25] light:bg-fg/[0.10] light:hover:bg-fg/[0.18] cursor-pointer"
               >
                 <ListFilter className="h-4 w-4" />
-                <span>Cambiar fuentes</span>
+                <span>Buscar fuentes</span>
               </button>
             </>
           )}
@@ -776,7 +797,7 @@ export const DetailScreen: React.FC<DetailScreenProps> = ({
                         </div>
                         <button
                           type="button"
-                          title="Elegir fuente"
+                          title="Buscar fuentes"
                           onClick={(e) => {
                             e.stopPropagation();
                             triggerPlay(ep, true);
@@ -855,8 +876,15 @@ export const DetailScreen: React.FC<DetailScreenProps> = ({
           title={pickerEp ? `${item.title} · T${pickerEp.season}E${pickerEp.number}` : item.title}
           sources={sources}
           loading={loadingSources}
+          isEpisode={pickerEp !== null}
+          providers={activeProviders}
+          hasMoreWaves={hasMoreWaves}
+          onSearchDirective={(directive) => {
+            activeSearchRef.current?.expandSearch(directive);
+          }}
           onSelect={(src) => {
             setPickerOpen(false);
+            activeSearchRef.current?.cancel();
             stopWatching();
             onPlayStream(item, pickerEp, detail.episodes, src, sources, false, detail.seasons, detail.tmdbTvId);
           }}

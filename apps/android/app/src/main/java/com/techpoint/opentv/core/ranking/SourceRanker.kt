@@ -431,6 +431,8 @@ object SourceRanker {
         env: PlaybackEnv = PlaybackProfile.current,
         /** TMDB runtime of the movie/episode (0 = unknown: 120 min movie, 45 min episode). */
         runtimeMin: Int = 0,
+        /** Optional content category for adaptive per-category routing bonuses. */
+        category: SourceIntelligence.ContentCategory? = null,
     ): List<StreamSource> {
         val target = effectiveTarget(prefs, env)
         val budgetMbps = bitrateBudgetMbps(env)
@@ -459,6 +461,7 @@ object SourceRanker {
                 var score = scoreSource(s, prefs, caps, isLowMemory, target)
                 // Torrent heavier than the connection: it would stall while playing.
                 if (!s.isDirect) score -= bitratePenalty(estimatedBitrateMbps(s.sizeBytes, runtimeMin, isEpisode), budgetMbps)
+                if (category != null) score += SourceIntelligence.intelligenceScoreBonus(s.addonId, category)
                 s.copy(score = score)
             }
             .sortedByDescending { it.score }
@@ -468,11 +471,15 @@ object SourceRanker {
 
     /** Max sources kept after ranking so multi-plugin searches stay fast and lean on TV and PC. */
     const val MAX_RANKED_SOURCES = 40
+    /** Guaranteed top torrents preserved per active torrent provider so no single addon crowds out the rest. */
+    const val MIN_TORRENTS_PER_PROVIDER = 3
 
     /**
-     * Caps a ranked list to [maxTotal] while guaranteeing representation for the main useful
-     * languages (Latino, Castellano/Español, Inglés, and Japonés/Original for anime), preserving
-     * the exact ranked order.
+     * Caps a ranked list to [maxTotal] while guaranteeing:
+     * 1. At least the top 3 torrents from every active torrent provider (and top 2 per direct provider),
+     * 2. Balanced representation for the main useful languages (Latino, Castellano/Español, Inglés,
+     *    and Japonés/Original for anime),
+     * preserving the exact ranked order.
      */
     fun capRankedSources(
         ranked: List<StreamSource>,
@@ -482,6 +489,31 @@ object SourceRanker {
         if (ranked.size <= maxTotal) return ranked
         val picked = BooleanArray(ranked.size)
         var pickedCount = 0
+
+        // 1. Guarantee fair representation per provider.
+        val torrentPerAddon = HashMap<String, Int>()
+        val directPerAddon = HashMap<String, Int>()
+        for (i in ranked.indices) {
+            if (pickedCount >= maxTotal) break
+            val s = ranked[i]
+            val addonKey = s.addonId.ifBlank { s.addonName.ifBlank { "unknown" } }
+            if (!s.isDirect) {
+                val count = torrentPerAddon[addonKey] ?: 0
+                if (count < MIN_TORRENTS_PER_PROVIDER) {
+                    picked[i] = true
+                    pickedCount++
+                    torrentPerAddon[addonKey] = count + 1
+                }
+            } else {
+                val count = directPerAddon[addonKey] ?: 0
+                if (count < 2) {
+                    picked[i] = true
+                    pickedCount++
+                    directPerAddon[addonKey] = count + 1
+                }
+            }
+        }
+
         fun takeMatching(limit: Int, pred: (StreamSource) -> Boolean) {
             var n = 0
             for (i in ranked.indices) {
@@ -493,14 +525,15 @@ object SourceRanker {
                 }
             }
         }
-        // Reserve slots per language so a flood of English torrents never hides Latino/Spanish/Japanese.
-        takeMatching(16) { "latino" in it.langs }
-        takeMatching(8) { "castellano" in it.langs || "es" in it.langs }
+        // 2. Reserve slots per language so a flood of English torrents never hides Latino/Spanish/Japanese.
+        takeMatching(12) { "latino" in it.langs }
+        takeMatching(6) { "castellano" in it.langs || "es" in it.langs }
         if (prefs.anime) {
-            takeMatching(10) { "ja" in it.langs || it.isOriginal }
+            takeMatching(8) { "ja" in it.langs || it.isOriginal }
         } else {
-            takeMatching(10) { "en" in it.langs || it.isOriginal }
+            takeMatching(8) { "en" in it.langs || it.isOriginal }
         }
+        // 3. Fill remaining slots with the highest-ranked sources overall.
         for (i in ranked.indices) {
             if (pickedCount >= maxTotal) break
             if (!picked[i]) {
@@ -509,6 +542,75 @@ object SourceRanker {
             }
         }
         return ranked.filterIndexed { i, _ -> picked[i] }
+    }
+
+    data class SourcePickerFilters(
+        val lang: String = "all",        // all | latino | castellano | original | multi
+        val type: String = "all",        // all | direct | torrent
+        val quality: String = "all",     // all | 4K | 1080p | light
+        val sort: String = "recommended",// recommended | fastest | quality | lightest
+        val provider: String = "",       // "" = all providers
+    ) {
+        val isActive: Boolean
+            get() = lang != "all" || type != "all" || quality != "all" || sort != "recommended" || provider.isNotEmpty()
+    }
+
+    private fun qualityRankOrder(q: String): Int = when (q) {
+        "4K" -> 4
+        "1080p" -> 3
+        "720p" -> 2
+        "SD" -> 1
+        else -> 2
+    }
+
+    /** Applies the 5 interactive "Buscar fuentes" filters and sort mode (1:1 mirror of desktop). */
+    fun applySourcePickerFilters(
+        sources: List<StreamSource>,
+        filters: SourcePickerFilters,
+        isEpisode: Boolean = false,
+    ): List<StreamSource> {
+        val lightMaxBytes = if (isEpisode) 900L * 1_048_576L else 2_600L * 1_048_576L
+        val filtered = sources.filter { s ->
+            if (filters.type == "direct" && !s.isDirect) return@filter false
+            if (filters.type == "torrent" && s.isDirect) return@filter false
+            if (filters.provider.isNotEmpty() && s.addonId != filters.provider && s.addonName != filters.provider) {
+                return@filter false
+            }
+            when (filters.lang) {
+                "latino" -> if ("latino" !in s.langs) return@filter false
+                "castellano" -> if ("castellano" !in s.langs && "es" !in s.langs) return@filter false
+                "original" -> if ("en" !in s.langs && "ja" !in s.langs && !s.isOriginal) return@filter false
+                "multi" -> if (s.langs.size < 2 && !s.isMulti) return@filter false
+            }
+            when (filters.quality) {
+                "4K" -> if (s.quality != "4K") return@filter false
+                "1080p" -> if (s.quality != "1080p") return@filter false
+                "light" -> {
+                    val isSmallQuality = s.quality == "720p" || s.quality == "SD" || (s.isDirect && s.quality == "unknown")
+                    val isLightFile = !s.isDirect && s.sizeBytes > 0L && s.sizeBytes <= lightMaxBytes
+                    if (!isSmallQuality && !isLightFile) return@filter false
+                }
+            }
+            true
+        }
+        return when (filters.sort) {
+            "fastest" -> filtered.sortedWith(
+                compareByDescending<StreamSource> { if (it.isDirect) 1 else 0 }
+                    .thenByDescending { if (!it.isDirect) it.seeders else 0 }
+                    .thenByDescending { it.score },
+            )
+            "quality" -> filtered.sortedWith(
+                compareByDescending<StreamSource> { qualityRankOrder(it.quality) }
+                    .thenByDescending { if (it.isHdr) 1 else 0 }
+                    .thenByDescending { it.score },
+            )
+            "lightest" -> filtered.sortedWith(
+                compareBy<StreamSource> { if (it.isDirect) 0 else 1 }
+                    .thenBy { if (it.sizeBytes > 0L) it.sizeBytes else Long.MAX_VALUE }
+                    .thenByDescending { it.score },
+            )
+            else -> filtered
+        }
     }
 
     /** Torrents with fewer known seeders than this are never listed (dead or near-dead swarms). */

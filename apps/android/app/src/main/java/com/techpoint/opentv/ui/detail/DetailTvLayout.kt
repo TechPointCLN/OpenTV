@@ -255,7 +255,7 @@ internal fun DetailTvContent(
                     playModifier = Modifier.focusRequester(playFocus),
                 )
                 TvGlassButton(
-                    label = "Cambiar fuentes",
+                    label = "Buscar fuentes",
                     icon = Icons.Rounded.FilterList,
                     onClick = onPickSource,
                 )

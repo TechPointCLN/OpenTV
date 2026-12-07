@@ -1,13 +1,14 @@
 use std::collections::{HashMap, VecDeque};
 use std::io::Read;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use axum::body::Body;
 use axum::http::{header, HeaderMap as AxumHeaders, HeaderName, HeaderValue, Method, StatusCode};
 use axum::response::Response;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;
+use bytes::Bytes;
 use flate2::read::GzDecoder;
 use futures_util::TryStreamExt;
 use rand::RngCore;
@@ -24,7 +25,17 @@ use crate::safe_http::{fetch_url, header_map_from, FetchOptions};
 const MAX_MEDIA_TOKENS: usize = 12;
 const MAX_SUBTITLE_TOKENS: usize = 60;
 const MAX_M3U8_BYTES: usize = 4 * 1024 * 1024;
+const MAX_PREFETCH_BYTES: usize = 3 * 1024 * 1024;
+const PREFETCH_TTL: Duration = Duration::from_secs(15);
 const HEADER_TIMEOUT_SECS: u64 = 22;
+
+#[derive(Clone)]
+struct PrefetchedSegment {
+    url: String,
+    content_type: String,
+    bytes: Bytes,
+    saved_at: Instant,
+}
 const DEFAULT_UA: &str =
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
 
@@ -58,6 +69,8 @@ pub struct ProxyStore {
     active_token: Arc<RwLock<Option<String>>>,
     subtitles: Arc<RwLock<HashMap<String, SubtitleEntry>>>,
     sub_order: Arc<RwLock<VecDeque<String>>>,
+    /// Single-slot HLS segment-#0 prefetch cache (<= 3 MB, 15 s TTL, consumed once on first GET).
+    prefetch: Arc<RwLock<Option<PrefetchedSegment>>>,
 }
 
 fn rand_token(bytes_len: usize) -> String {
@@ -84,6 +97,7 @@ impl ProxyStore {
             active_token: Arc::new(RwLock::new(None)),
             subtitles: Arc::new(RwLock::new(HashMap::new())),
             sub_order: Arc::new(RwLock::new(VecDeque::new())),
+            prefetch: Arc::new(RwLock::new(None)),
         }
     }
 
@@ -233,6 +247,63 @@ impl ProxyStore {
         if active.as_deref() != except_token {
             *active = except_token.map(|s| s.to_string());
         }
+        *self.prefetch.write().await = None;
+    }
+
+    /// Background prefetch of the first media segment of an HLS playlist so ExoPlayer / WebView2
+    /// gets segment #0 straight from RAM (~300-600 ms faster first frame). Strictly capped at 3 MB.
+    fn spawn_prefetch_segment(
+        &self,
+        seg_url: String,
+        entry_headers: HashMap<String, String>,
+        allow_lan: bool,
+        abort_tx: Arc<watch::Sender<u64>>,
+    ) {
+        let dns = self.dns.clone();
+        let prefetch = self.prefetch.clone();
+        tokio::spawn(async move {
+            let mut abort_rx = abort_tx.subscribe();
+            let mut hmap: ReqHeaders = header_map_from(&entry_headers);
+            hmap.remove(reqwest::header::HOST);
+            hmap.remove(reqwest::header::CONTENT_LENGTH);
+            if !hmap.contains_key(reqwest::header::USER_AGENT) {
+                hmap.insert(
+                    reqwest::header::USER_AGENT,
+                    ReqHeaderValue::from_static(DEFAULT_UA),
+                );
+            }
+            let mut opts = FetchOptions::new(&dns, allow_lan, Duration::from_secs(10));
+            opts.headers = hmap;
+            let resp = tokio::select! {
+                _ = abort_rx.changed() => return,
+                r = fetch_url(&seg_url, opts) => match r {
+                    Ok(resp) if resp.status().is_success() => resp,
+                    _ => return,
+                }
+            };
+            if resp.content_length().is_some_and(|n| n > MAX_PREFETCH_BYTES as u64) {
+                return;
+            }
+            let content_type = resp
+                .headers()
+                .get(reqwest::header::CONTENT_TYPE)
+                .and_then(|v| v.to_str().ok())
+                .unwrap_or("video/mp2t")
+                .to_string();
+            let bytes = tokio::select! {
+                _ = abort_rx.changed() => return,
+                b = tokio::time::timeout(Duration::from_secs(10), resp.bytes()) => match b {
+                    Ok(Ok(data)) if !data.is_empty() && data.len() <= MAX_PREFETCH_BYTES => data,
+                    _ => return,
+                }
+            };
+            *prefetch.write().await = Some(PrefetchedSegment {
+                url: seg_url,
+                content_type,
+                bytes,
+                saved_at: Instant::now(),
+            });
+        });
     }
 
     async fn switch_active_token(&self, token: &str) {
@@ -339,6 +410,30 @@ impl ProxyStore {
                 .header(header::ACCESS_CONTROL_MAX_AGE, "86400")
                 .body(Body::empty())
                 .unwrap();
+        }
+
+        // Instant hit for pre-fetched HLS segment #0 (consumes the slot immediately to keep RAM flat).
+        if *method == Method::GET && !req_headers.contains_key(header::RANGE) {
+            let hit = {
+                let mut slot = self.prefetch.write().await;
+                if slot
+                    .as_ref()
+                    .is_some_and(|p| p.url == target_url && p.saved_at.elapsed() < PREFETCH_TTL)
+                {
+                    slot.take()
+                } else {
+                    None
+                }
+            };
+            if let Some(seg) = hit {
+                return with_cors(Response::builder())
+                    .status(StatusCode::OK)
+                    .header(header::CONTENT_TYPE, seg.content_type)
+                    .header(header::CONTENT_LENGTH, seg.bytes.len().to_string())
+                    .header(header::CACHE_CONTROL, "private, max-age=120")
+                    .body(Body::from(seg.bytes))
+                    .unwrap();
+            }
         }
 
         // `header_map_from` drops CRLF-injected values; Host/Content-Length are
@@ -449,6 +544,14 @@ impl ProxyStore {
             let text = String::from_utf8_lossy(&body_bytes);
             // Only rewrite if it actually looks like an M3U8 playlist (guards against mislabeled TS).
             if text.trim_start_matches('\u{feff}').trim_start().starts_with("#EXTM3U") {
+                if let Some(first_seg) = first_hls_segment_url(&text, &final_url) {
+                    self.spawn_prefetch_segment(
+                        first_seg,
+                        entry_headers.clone(),
+                        allow_lan,
+                        abort_tx.clone(),
+                    );
+                }
                 let rewritten = rewrite_hls_manifest(&text, base_url, token, &final_url);
                 let out_bytes = rewritten.into_bytes();
                 return with_cors(Response::builder())
@@ -584,6 +687,31 @@ fn hls_child_url(base_url: &str, token: &str, manifest_url: &Url, reference: &st
     };
     let encoded = URL_SAFE_NO_PAD.encode(resolved.as_bytes());
     format!("{base_url}/hls/{token}/{encoded}")
+}
+
+/// Returns the resolved URL of the first media segment in an HLS media playlist (`#EXTINF`),
+/// or `None` for master playlists (`#EXT-X-STREAM-INF`).
+fn first_hls_segment_url(body: &str, manifest_url_str: &str) -> Option<String> {
+    if !body.contains("#EXTINF") {
+        return None;
+    }
+    let manifest_url = Url::parse(manifest_url_str).ok()?;
+    let clean = body.strip_prefix('\u{feff}').unwrap_or(body);
+    let mut after_extinf = false;
+    for raw_line in clean.lines() {
+        let trimmed = raw_line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        if trimmed.starts_with("#EXTINF") {
+            after_extinf = true;
+            continue;
+        }
+        if after_extinf && !trimmed.starts_with('#') {
+            return manifest_url.join(trimmed).ok().map(|u| u.to_string());
+        }
+    }
+    None
 }
 
 /// Exact port of `service/proxy.js#rewriteHlsManifest`:

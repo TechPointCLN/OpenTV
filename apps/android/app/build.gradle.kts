@@ -15,8 +15,8 @@ android {
         applicationId = "com.techpoint.opentv"
         minSdk = 23
         targetSdk = 35
-        versionCode = 30
-        versionName = "2.1.19"
+        versionCode = 31
+        versionName = "3.0.0"
 
 
         // Only bundle Spanish and English resources to keep APK lean.

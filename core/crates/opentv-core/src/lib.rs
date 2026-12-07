@@ -4,6 +4,7 @@ pub mod dnsx;
 pub mod downloads;
 pub mod epg;
 pub mod images;
+pub mod js_sandbox;
 pub mod live_sources;
 pub mod local_media;
 pub mod m3u;

@@ -3,13 +3,17 @@ import { Check, ChevronDown, ChevronLeft, ChevronRight, Play, X } from 'lucide-r
 import type { MediaItem, StreamSource, WatchProgress } from '../types/models';
 import { formatContinueSubtitle } from '../services/locales';
 import {
-  matchesLangFilter,
-  matchesQualityFilter,
-  matchesTypeFilter,
-  pickerFilterOptions,
+  applySourcePickerFilters,
+  DEFAULT_PICKER_FILTERS,
   qualityLabel,
   sourceDisplayText,
+  type PickerLangFilter,
+  type PickerQualityFilter,
+  type PickerSortMode,
+  type PickerTypeFilter,
+  type SourcePickerFilters,
 } from '../services/sourceRanker';
+import type { SearchMode } from '../services/sourceSearch';
 import { prefetchImage, resizedImageUrl } from '../services/tauri';
 
 /** Exact OpenTV TV-outline + antennas + play-triangle logo (`ui/images/logo-mark.svg`) */
@@ -518,36 +522,116 @@ export const PickerSelect: React.FC<{
 };
 
 /**
- * "Elegir fuente": simple list for everyone. Three dropdown filters (Calidad / Idioma / Tipo),
- * the ranker's best pick on top as "Recomendada", and one plain row per source
- * (quality badge, language, Directo/Torrent, size, plugin). Same design as Android `SourcePickerDialog`.
+ * "Buscar fuentes": smart interactive source finder. Five filters (Idioma / Tipo / Calidad /
+ * Ordenar / Proveedor) that both filter/re-sort locally and steer live on-demand searches.
+ * Same design as Android `SourcePickerDialog`.
  */
 export const SourcePickerModal: React.FC<{
   title: string;
   sources: StreamSource[];
   loading: boolean;
+  isEpisode?: boolean;
+  providers?: Array<{ id: string; name: string }>;
+  hasMoreWaves?: boolean;
+  onSearchDirective?: (directive: { mode?: SearchMode; providerId?: string }) => void;
   onSelect: (src: StreamSource) => void;
   onClose: () => void;
   onOpenPrefs?: () => void;
-}> = ({ title, sources, loading, onSelect, onClose, onOpenPrefs }) => {
-  const [qualityFilter, setQualityFilter] = useState('all');
-  const [langFilter, setLangFilter] = useState('all');
-  const [typeFilter, setTypeFilter] = useState('all');
+}> = ({
+  title,
+  sources,
+  loading,
+  isEpisode = false,
+  providers,
+  hasMoreWaves = false,
+  onSearchDirective,
+  onSelect,
+  onClose,
+  onOpenPrefs,
+}) => {
+  const [filters, setFilters] = useState<SourcePickerFilters>(DEFAULT_PICKER_FILTERS);
 
-  const options = useMemo(() => pickerFilterOptions(sources), [sources]);
+  const langOptions = useMemo(
+    () => [
+      { value: 'all', label: 'Todos' },
+      { value: 'latino', label: 'Latino' },
+      { value: 'castellano', label: 'Castellano' },
+      { value: 'original', label: 'Inglés / Original' },
+      { value: 'multi', label: 'Multi-audio' },
+    ],
+    [],
+  );
+
+  const typeOptions = useMemo(
+    () => [
+      { value: 'all', label: 'Todas' },
+      { value: 'direct', label: 'Directas' },
+      { value: 'torrent', label: 'Torrents' },
+    ],
+    [],
+  );
+
+  const qualityOptions = useMemo(
+    () => [
+      { value: 'all', label: 'Todas' },
+      { value: '4K', label: '4K' },
+      { value: '1080p', label: '1080p' },
+      { value: 'light', label: '720p / Ligero' },
+    ],
+    [],
+  );
+
+  const sortOptions = useMemo(
+    () => [
+      { value: 'recommended', label: 'Recomendadas' },
+      { value: 'fastest', label: 'Más rápidas' },
+      { value: 'quality', label: 'Mejor calidad' },
+      { value: 'lightest', label: 'Menor peso' },
+    ],
+    [],
+  );
+
+  const providerOptions = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const p of providers ?? []) {
+      if (p.id && p.name) map.set(p.id, p.name);
+    }
+    for (const s of sources) {
+      const id = s.addonId || s.addonName;
+      if (id && !map.has(id)) map.set(id, s.addonName || id);
+    }
+    return [
+      { value: '', label: 'Todos' },
+      ...Array.from(map.entries()).map(([value, label]) => ({ value, label })),
+    ];
+  }, [providers, sources]);
 
   const filtered = useMemo(
-    () =>
-      sources.filter(
-        (s) =>
-          matchesQualityFilter(s, qualityFilter) && matchesLangFilter(s, langFilter) && matchesTypeFilter(s, typeFilter),
-      ),
-    [sources, qualityFilter, langFilter, typeFilter],
+    () => applySourcePickerFilters(sources, filters, isEpisode),
+    [sources, filters, isEpisode],
   );
 
   const recommended = filtered[0] || null;
   const others = filtered.slice(1);
-  const anyFilter = qualityFilter !== 'all' || langFilter !== 'all' || typeFilter !== 'all';
+  const anyFilter =
+    filters.lang !== 'all' ||
+    filters.type !== 'all' ||
+    filters.quality !== 'all' ||
+    filters.sort !== 'recommended' ||
+    filters.provider !== '';
+
+  const updateType = (next: string) => {
+    const type = next as PickerTypeFilter;
+    setFilters((f) => ({ ...f, type }));
+    if (type === 'torrent') onSearchDirective?.({ mode: 'torrents' });
+    else if (type === 'direct') onSearchDirective?.({ mode: 'direct' });
+    else onSearchDirective?.({ mode: 'full' });
+  };
+
+  const updateProvider = (provider: string) => {
+    setFilters((f) => ({ ...f, provider }));
+    if (provider) onSearchDirective?.({ providerId: provider });
+  };
 
   return (
     <div
@@ -556,13 +640,13 @@ export const SourcePickerModal: React.FC<{
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="ot-fade-up flex max-h-[85vh] w-full max-w-[760px] flex-col overflow-hidden rounded-[22px] border border-fg/10 bg-surface/98 shadow-[0_40px_120px_rgba(0,0,0,0.82),inset_0_1px_0_rgba(255,255,255,0.06)]"
+        className="ot-fade-up flex max-h-[85vh] w-full max-w-[820px] flex-col overflow-hidden rounded-[22px] border border-fg/10 bg-surface/98 shadow-[0_40px_120px_rgba(0,0,0,0.82),inset_0_1px_0_rgba(255,255,255,0.06)]"
       >
-        {/* Header + dropdown filters */}
+        {/* Header + interactive smart filters */}
         <div className="relative z-20 border-b border-fg/[0.08] px-7 pt-6 pb-4">
           <div className="flex items-start justify-between gap-4">
             <div className="min-w-0">
-              <h2 className="font-display text-[25px] font-bold tracking-[-0.02em] text-fg">Elegir fuente</h2>
+              <h2 className="font-display text-[25px] font-bold tracking-[-0.02em] text-fg">Buscar fuentes</h2>
               <p className="mt-0.5 truncate text-[14px] text-fg/55 light:text-muted">{title}</p>
             </div>
             <button
@@ -576,17 +660,42 @@ export const SourcePickerModal: React.FC<{
           </div>
 
           <div className="mt-4 flex flex-wrap items-center gap-2">
-            <PickerSelect label="Calidad" value={qualityFilter} options={options.quality} onChange={setQualityFilter} />
-            <PickerSelect label="Idioma" value={langFilter} options={options.lang} onChange={setLangFilter} />
-            <PickerSelect label="Tipo" value={typeFilter} options={options.type} onChange={setTypeFilter} />
+            <PickerSelect
+              label="Idioma"
+              value={filters.lang}
+              options={langOptions}
+              onChange={(v) => setFilters((f) => ({ ...f, lang: v as PickerLangFilter }))}
+            />
+            <PickerSelect
+              label="Tipo"
+              value={filters.type}
+              options={typeOptions}
+              onChange={updateType}
+            />
+            <PickerSelect
+              label="Calidad"
+              value={filters.quality}
+              options={qualityOptions}
+              onChange={(v) => setFilters((f) => ({ ...f, quality: v as PickerQualityFilter }))}
+            />
+            <PickerSelect
+              label="Ordenar"
+              value={filters.sort}
+              options={sortOptions}
+              onChange={(v) => setFilters((f) => ({ ...f, sort: v as PickerSortMode }))}
+            />
+            {providerOptions.length > 2 && (
+              <PickerSelect
+                label="Proveedor"
+                value={filters.provider}
+                options={providerOptions}
+                onChange={updateProvider}
+              />
+            )}
             {anyFilter && (
               <button
                 type="button"
-                onClick={() => {
-                  setQualityFilter('all');
-                  setLangFilter('all');
-                  setTypeFilter('all');
-                }}
+                onClick={() => setFilters(DEFAULT_PICKER_FILTERS)}
                 className="h-11 rounded-xl px-3 text-[13.5px] font-semibold text-fg/60 transition hover:bg-fg/[0.06] hover:text-fg cursor-pointer"
               >
                 Quitar filtros
@@ -627,9 +736,18 @@ export const SourcePickerModal: React.FC<{
         <div className="flex items-center justify-between gap-3 border-t border-fg/[0.08] px-7 py-3.5">
           <span className="text-[13.5px] text-fg/50 light:text-muted">
             {filtered.length} {filtered.length === 1 ? 'fuente' : 'fuentes'}
-            {loading && sources.length > 0 ? ' · buscando más…' : ''}
+            {loading ? ' · buscando más…' : ''}
           </span>
           <div className="flex items-center gap-2">
+            {hasMoreWaves && !loading && onSearchDirective && (
+              <button
+                type="button"
+                onClick={() => onSearchDirective({ mode: 'full' })}
+                className="rounded-xl bg-fg/[0.08] px-4 py-2 text-[14px] font-semibold text-fg transition hover:bg-fg/15 cursor-pointer"
+              >
+                Buscar más fuentes
+              </button>
+            )}
             {onOpenPrefs && (
               <button
                 type="button"

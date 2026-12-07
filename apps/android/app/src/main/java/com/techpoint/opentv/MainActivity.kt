@@ -79,6 +79,7 @@ import com.techpoint.opentv.core.model.MediaItem
 import com.techpoint.opentv.core.model.StreamSource
 import com.techpoint.opentv.core.model.UserProfile
 import com.techpoint.opentv.core.model.WatchProgress
+import com.techpoint.opentv.core.ranking.SourceIntelligence
 import com.techpoint.opentv.core.ranking.SourceRanker
 import com.techpoint.opentv.service.DownloadsForegroundService
 import com.techpoint.opentv.service.RustServiceBridge
@@ -192,6 +193,7 @@ class MainActivity : ComponentActivity() {
         )
 
         val app = application as OpenTvApp
+        SourceIntelligence.init(applicationContext)
         if (app.isTv) {
             hideSystemBars(true)
         }

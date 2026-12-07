@@ -275,6 +275,10 @@ export class IsolatedJsPluginRunner {
   private sourceInflight = new Map<string, Promise<PluginSource>>();
   private installed: InstalledPlugin[] = [];
   private pluginStorage = new Map<string, string>();
+  /** Plugins that require a real browser/door fall back to the iframe sandbox for this session. */
+  private quickJsFallback = new Set<string>();
+  /** Cached `(code, manifest, allowLan)` for zero-iframe Rust QuickJS execution. */
+  private quickJsSources = new Map<string, { code: string; manifest: Record<string, unknown>; allowLan: boolean }>();
   /** key -> that plugin's own cookie jar (only ever sent to its own frame). */
   private jars = new Map<string, CookieJar>();
   /** base domain -> last `Accept-Language` a plugin sent there (see withRequestLanguage). */
@@ -752,15 +756,108 @@ export class IsolatedJsPluginRunner {
     return this.request(sb, { kind: 'call', key, fn, args }, timeoutMs);
   }
 
+  private async ensureLoadedQuickJs(key: string, name: string, base: string, allowLan: boolean): Promise<string[]> {
+    const { code, manifest } = await this.getPluginSource(base, allowLan);
+    this.contexts.set(key, { id: key, name, allowLan, base, manifest });
+    this.quickJsSources.set(key, { code, manifest, allowLan });
+    if (this.loaded.get(key) === code && (this.names.get(key)?.length ?? 0) > 0) {
+      return this.names.get(key) || [];
+    }
+    const res = await desktopApi.service<{
+      ok?: boolean;
+      names?: string[];
+      code?: string;
+      error?: string;
+      userMessage?: string;
+    }>('jsPluginCall', {
+      key,
+      code,
+      fn: '__load_only',
+      setup: { storage: this.storageFor(key), config: configDefaults(manifest), appVersion: '3.0.0' },
+      jar: this.jarFor(key),
+      allowLan,
+      timeoutMs: TIMEOUTS.load,
+    });
+    if (!res?.ok) {
+      throw new PluginCallError(res?.error || 'Error cargando en QuickJS', res?.code || 'needs_webview', res?.userMessage);
+    }
+    const exported = Array.isArray(res.names) ? res.names.filter((n): n is string => typeof n === 'string') : [];
+    this.loaded.set(key, code);
+    this.names.set(key, exported);
+    return exported;
+  }
+
+  private async callPluginQuickJs(key: string, fn: string, args: unknown[], timeoutMs: number): Promise<unknown> {
+    const src = this.quickJsSources.get(key);
+    if (!src) throw new PluginCallError('Plugin no cargado', 'unavailable');
+    const res = await desktopApi.service<{
+      ok?: boolean;
+      value?: unknown;
+      code?: string;
+      error?: string;
+      userMessage?: string;
+      storageOps?: Array<{ op?: string; args?: Record<string, unknown> }>;
+    }>('jsPluginCall', {
+      key,
+      code: src.code,
+      fn,
+      args,
+      setup: { storage: this.storageFor(key), config: configDefaults(src.manifest), appVersion: '3.0.0' },
+      jar: this.jarFor(key),
+      allowLan: src.allowLan,
+      timeoutMs,
+    });
+    if (!res?.ok) {
+      throw new PluginCallError(res?.error || 'Error del plugin JS', res?.code || 'error', res?.userMessage);
+    }
+    if (Array.isArray(res.storageOps)) {
+      for (const item of res.storageOps) {
+        const a = item.args || {};
+        if (item.op === 'storageSet' && typeof a.k === 'string') {
+          this.pluginStorage.set(`${key}::${a.k}`, String(a.v ?? '').slice(0, MAX_STORAGE_VALUE_LEN));
+        } else if (item.op === 'storageRemove' && typeof a.k === 'string') {
+          this.pluginStorage.delete(`${key}::${a.k}`);
+        }
+      }
+    }
+    return res.value;
+  }
+
   /** Searches one plugin for the title and resolves the matching movie/episode. */
   private async streamsFromPlugin(
     plugin: InstalledPlugin,
     item: MediaItem,
     episode: Episode | null,
   ): Promise<RawStream[]> {
+    const canTryQuickJs = this.createFrame === defaultFrameFactory && !this.quickJsFallback.has(plugin.id);
+    if (canTryQuickJs) {
+      try {
+        return await this.streamsFromPluginWithEngine(plugin, item, episode, true);
+      } catch (e) {
+        if (e instanceof PluginCallError && e.code === 'needs_webview') {
+          this.quickJsFallback.add(plugin.id);
+          return this.streamsFromPluginWithEngine(plugin, item, episode, false);
+        }
+        throw e;
+      }
+    }
+    return this.streamsFromPluginWithEngine(plugin, item, episode, false);
+  }
+
+  private async streamsFromPluginWithEngine(
+    plugin: InstalledPlugin,
+    item: MediaItem,
+    episode: Episode | null,
+    useQuickJs: boolean,
+  ): Promise<RawStream[]> {
     const base = plugin.rawRepoBase || '';
-    const names = await this.ensureLoaded(plugin.id, plugin.name, base, plugin.allowLan);
+    const names = useQuickJs
+      ? await this.ensureLoadedQuickJs(plugin.id, plugin.name, base, plugin.allowLan)
+      : await this.ensureLoaded(plugin.id, plugin.name, base, plugin.allowLan);
     if (!names.includes('resolve')) throw new PluginCallError('El plugin no tiene resolve', 'not_supported');
+
+    const invokeFn = (fn: string, args: unknown[], timeoutMs: number) =>
+      useQuickJs ? this.callPluginQuickJs(plugin.id, fn, args, timeoutMs) : this.callPlugin(plugin.id, fn, args, timeoutMs);
 
     const isSeries = item.type !== 'movie';
     const kind = isSeries ? 'series' : 'movie';
@@ -786,7 +883,7 @@ export class IsolatedJsPluginRunner {
     const rows: ReturnType<typeof streamsFromResolve> = [];
     let lastError: unknown = null;
     if (names.includes('search')) {
-      const hitsRaw = await this.callPlugin(plugin.id, 'search', [searchArg], TIMEOUTS.search);
+      const hitsRaw = await invokeFn('search', [searchArg], TIMEOUTS.search);
       const query = { title: item.title, originalTitle, year, kind } as const;
       const hits = pickSearchHits(toArray(hitsRaw, 'items', 'results'), query);
       if (!hits.length) throw new PluginCallError('Sin coincidencias', 'not_found');
@@ -795,7 +892,7 @@ export class IsolatedJsPluginRunner {
           let ref = hit.ref;
           if (hit.verify && !isSeries) {
             const meta = names.includes('details')
-              ? await this.callPlugin(plugin.id, 'details', [hit.ref], TIMEOUTS.search).catch(() => null)
+              ? await invokeFn('details', [hit.ref], TIMEOUTS.search).catch(() => null)
               : null;
             if (!confirmsYear(meta, query)) {
               lastError = new PluginCallError('Sin coincidencias', 'not_found');
@@ -804,7 +901,7 @@ export class IsolatedJsPluginRunner {
           }
           if (isSeries && episode) {
             if (!names.includes('episodes')) break;
-            const epRes = await this.callPlugin(plugin.id, 'episodes', [hit.ref], TIMEOUTS.episodes);
+            const epRes = await invokeFn('episodes', [hit.ref], TIMEOUTS.episodes);
             if (hit.verify && !confirmsYear(asRecord(epRes).series, query)) {
               lastError = new PluginCallError('Sin coincidencias', 'not_found');
               continue;
@@ -815,14 +912,15 @@ export class IsolatedJsPluginRunner {
               continue;
             }
           }
-          rows.push(...streamsFromResolve(await this.callPlugin(plugin.id, 'resolve', [ref], TIMEOUTS.resolve)));
+          rows.push(...streamsFromResolve(await invokeFn('resolve', [ref], TIMEOUTS.resolve)));
           if (rows.length) break;
         } catch (e) {
+          if (e instanceof PluginCallError && e.code === 'needs_webview') throw e;
           lastError = e;
         }
       }
     } else {
-      rows.push(...streamsFromResolve(await this.callPlugin(plugin.id, 'resolve', [item.title], TIMEOUTS.resolve)));
+      rows.push(...streamsFromResolve(await invokeFn('resolve', [item.title], TIMEOUTS.resolve)));
     }
     if (!rows.length) throw lastError || new PluginCallError('Sin fuentes', 'not_found');
 

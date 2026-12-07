@@ -6,6 +6,8 @@ import android.content.Context
 import android.media.AudioManager
 import android.view.SurfaceView
 import android.view.ViewGroup
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.ui.draw.clipToBounds
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -113,6 +115,7 @@ import com.techpoint.opentv.core.addons.SubtitleOrder
 import com.techpoint.opentv.core.addons.StremioClient
 import com.techpoint.opentv.core.jsplugins.JsPluginHost
 import com.techpoint.opentv.core.model.SourcePrefs
+import com.techpoint.opentv.core.ranking.SourceIntelligence
 import com.techpoint.opentv.core.ranking.SourceRanker
 import com.techpoint.opentv.service.DeviceMediaCaps
 import com.techpoint.opentv.ui.components.OpenTvImage
@@ -222,7 +225,12 @@ fun VodPlayerScreen(
     }.collectAsState(initial = null)
     val preloadNextFlag by remember(player, effectiveNext) {
         player.state.map { s ->
-            effectiveNext != null && s.durationMs > 180_000L && (s.durationMs - s.positionMs) in 1_000L..120_000L
+            val pct = if (s.durationMs > 180_000L) s.positionMs.toDouble() / s.durationMs.toDouble() else 0.0
+            effectiveNext != null &&
+                s.durationMs > 180_000L &&
+                s.isPlaying &&
+                !s.isBuffering &&
+                (pct >= 0.85 || (s.durationMs - s.positionMs) in 1_000L..120_000L)
         }.distinctUntilChanged()
     }.collectAsState(initial = false)
 
@@ -252,6 +260,8 @@ fun VodPlayerScreen(
     var controlsLocked by remember { mutableStateOf(false) }
     var lastInteractionAt by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var showTracksSheet by remember { mutableStateOf(false) }
+    /** Video screen fit mode: "fit" = Original (default, no stretching), "zoom" = Llenar, "fill" = Estirar. */
+    var aspectMode by remember { mutableStateOf("fit") }
     var showSourcesSheet by remember { mutableStateOf(false) }
     var showEpisodesSheet by remember { mutableStateOf(false) }
     var epDrawerSeason by remember(episode?.season) { mutableIntStateOf(episode?.season ?: 1) }
@@ -388,9 +398,48 @@ fun VodPlayerScreen(
         }
     }
 
+    var activePlayedSource by remember(episode?.id, initialSource?.id) { mutableStateOf(initialSource) }
+    val titleCategory = remember(item.id, item.type, item.year) { SourceIntelligence.classifyTitle(item) }
+
     LaunchedEffect(preloadNextFlag, effectiveNext?.id) {
-        if (preloadNextFlag && effectiveNext != null) {
-            onPreloadEpisode(effectiveNext)
+        val next = effectiveNext ?: return@LaunchedEffect
+        if (!preloadNextFlag || item.id.startsWith("local:")) return@LaunchedEffect
+        onPreloadEpisode(next)
+        // Silent E+1 pre-resolution using ONLY the winning provider so Auto-Next starts in <1 s
+        // without disturbing playback or RAM on 1 GB Fire TV.
+        val nextKey = SourceIntelligence.cacheKey(item.id, next.season, next.number)
+        if (!SourceIntelligence.getCachedSources(nextKey).isNullOrEmpty()) return@LaunchedEffect
+        val winnerId = activePlayedSource?.addonId.orEmpty()
+        val winnerPlugin = plugins.firstOrNull { !it.disabled && it.id == winnerId }
+        val found = runCatching {
+            when {
+                winnerPlugin != null && winnerPlugin.kind == "kino-js" ->
+                    withTimeoutOrNull(18_000L) {
+                        jsPlugins.fetchStreamsForSubset(item, next.season, next.number, listOf(winnerPlugin), plugins)
+                    }.orEmpty()
+                winnerPlugin != null && winnerPlugin.hasStream ->
+                    withTimeoutOrNull(12_000L) {
+                        stremio.fetchStreams(item, next, listOf(winnerPlugin))
+                    }.orEmpty()
+                else -> emptyList()
+            }
+        }.getOrDefault(emptyList())
+        if (found.isNotEmpty()) {
+            val rankedNext = withContext(Dispatchers.Default) {
+                SourceRanker.rank(
+                    found,
+                    SourceRanker.forTitle(sourcePrefs, item),
+                    mediaCaps,
+                    isEpisode = true,
+                    isLowMemory = isLowMemory,
+                    runtimeMin = SourceRanker.runtimeMinutesOf(item, next),
+                    category = titleCategory,
+                )
+            }
+            if (rankedNext.isNotEmpty()) {
+                SourceIntelligence.putCachedSources(nextKey, rankedNext)
+                Log.i(PLAY_TAG, "E+1 pre-resolved (${winnerPlugin?.name}): ${rankedNext.size} fuentes listas")
+            }
         }
     }
 
@@ -433,6 +482,22 @@ fun VodPlayerScreen(
     val errorFocus = remember { FocusRequester() }
     // Sources found by the in-player search (or handed over by Detail / the picker).
     var sessionRanked by remember(episode?.id, initialSource?.id) { mutableStateOf(rankedSources) }
+    var hasMoreWaves by remember(episode?.id, initialSource?.id) { mutableStateOf(true) }
+    var pickerSearching by remember(episode?.id, initialSource?.id) { mutableStateOf(false) }
+    var pickerSearchJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    var playSuccessRecordedFor by remember(episode?.id, initialSource?.id) { mutableStateOf("") }
+    val activeProviders = remember(plugins) {
+        plugins.filter { !it.disabled && (it.hasStream || it.kind == "kino-js") }
+            .map { it.id to it.name }
+    }
+    val reached30s = state.positionMs >= 30_000L
+    LaunchedEffect(activePlayedSource?.id, reached30s) {
+        val src = activePlayedSource ?: return@LaunchedEffect
+        if (reached30s && playSuccessRecordedFor != src.id) {
+            playSuccessRecordedFor = src.id
+            SourceIntelligence.recordPlayOutcome(src.addonId, titleCategory, true)
+        }
+    }
     // In-player source search: neutral status line and the "nothing found" error.
     var searchStatus by remember(episode?.id, initialSource?.id) { mutableStateOf<String?>(null) }
     var searchError by remember(episode?.id, initialSource?.id) { mutableStateOf("") }
@@ -458,6 +523,7 @@ fun VodPlayerScreen(
     }
 
     fun startChosen(src: StreamSource, ranked: List<StreamSource>, resumeMs: Long) {
+        activePlayedSource = src
         searchError = ""
         activeExternalSubId = null
         player.playSource(
@@ -794,20 +860,52 @@ fun VodPlayerScreen(
                 )
             },
     ) {
-        // Hardware-composited SurfaceView (HDR10/Dolby Vision + zero GPU copy)
-        AndroidView(
-            factory = { c ->
-                SurfaceView(c).apply {
-                    layoutParams = ViewGroup.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                    )
-                    keepScreenOn = true
-                    player.attachSurface(this)
+        // Hardware-composited SurfaceView sized with exact video aspect ratio:
+        // preserves HDR10/Dolby Vision + zero GPU copy, and respects natural video aspect ratio
+        // by default ("fit" = Original) instead of stretching to 16:9.
+        val videoRatio = if (state.videoWidth > 0 && state.videoHeight > 0) {
+            state.videoWidth.toFloat() / state.videoHeight.toFloat()
+        } else {
+            0f
+        }
+        BoxWithConstraints(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier.fillMaxSize().clipToBounds(),
+        ) {
+            val cw = maxWidth
+            val ch = maxHeight
+            val containerRatio = if (ch.value > 0f) cw.value / ch.value else (16f / 9f)
+            val surfaceModifier = when {
+                aspectMode == "fill" || videoRatio <= 0.01f -> Modifier.fillMaxSize()
+                aspectMode == "zoom" -> {
+                    if (videoRatio > containerRatio) {
+                        Modifier.width(ch * videoRatio).height(ch)
+                    } else {
+                        Modifier.width(cw).height(cw / videoRatio)
+                    }
                 }
-            },
-            modifier = Modifier.fillMaxSize(),
-        )
+                else -> { // "fit" (Original)
+                    if (videoRatio > containerRatio) {
+                        Modifier.width(cw).height(cw / videoRatio)
+                    } else {
+                        Modifier.width(ch * videoRatio).height(ch)
+                    }
+                }
+            }
+            AndroidView(
+                factory = { c ->
+                    SurfaceView(c).apply {
+                        layoutParams = ViewGroup.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                        )
+                        keepScreenOn = true
+                        player.attachSurface(this)
+                    }
+                },
+                modifier = surfaceModifier,
+            )
+        }
 
         // Custom styled OpenTV subtitle overlay
         if (state.subtitleCues.isNotEmpty() && !isInPipMode) {
@@ -1351,6 +1449,7 @@ fun VodPlayerScreen(
                 subtitleDelayMs = playbackPrefs.subtitleStyle.delayMs,
                 canSyncSubtitles = activeExternalSubId != null && player.hasSyncableExternalSubtitles(),
                 nightMode = playbackPrefs.nightMode,
+                aspectMode = aspectMode,
                 speed = state.speed,
                 searchingMoreSubs = searchingMoreSubs,
                 translatingSub = translatingSub,
@@ -1383,22 +1482,150 @@ fun VodPlayerScreen(
                     }
                 },
                 onToggleNightMode = onToggleNightMode,
+                onAspectMode = { aspectMode = it },
                 onSpeed = { player.setPlaybackSpeed(it) },
                 onDismiss = { showTracksSheet = false },
             )
         }
 
         if (showSourcesSheet) {
+            fun runDirectedSearch(mode: String, providerId: String?) {
+                pickerSearchJob?.cancel()
+                pickerSearchJob = scope.launch {
+                    pickerSearching = true
+                    try {
+                        val merged = java.util.Collections.synchronizedList(sessionRanked.toMutableList())
+                        fun publish() {
+                            val snap = synchronized(merged) {
+                                merged.distinctBy { it.url.ifBlank { it.infoHash }.ifBlank { it.id } }
+                            }
+                            val ranked = SourceRanker.rank(
+                                snap,
+                                SourceRanker.forTitle(sourcePrefs, item),
+                                mediaCaps,
+                                isEpisode = episode != null,
+                                isLowMemory = isLowMemory,
+                                runtimeMin = SourceRanker.runtimeMinutesOf(item, episode),
+                                category = titleCategory,
+                            )
+                            sessionRanked = ranked
+                            player.extendFallbacks(ranked)
+                            if (ranked.isNotEmpty()) {
+                                SourceIntelligence.putCachedSources(
+                                    SourceIntelligence.cacheKey(item.id, episode?.season ?: 0, episode?.number ?: 0),
+                                    ranked,
+                                )
+                            }
+                        }
+                        when (mode) {
+                            "torrents" -> {
+                                val stremioOnly = plugins.filter { !it.disabled && it.hasStream && it.kind != "kino-js" }
+                                runCatching {
+                                    stremio.fetchStreams(item, episode, stremioOnly) { found ->
+                                        if (found.isNotEmpty()) {
+                                            merged.addAll(found)
+                                            publish()
+                                        }
+                                    }
+                                }
+                            }
+                            "direct" -> {
+                                val jsAll = jsPlugins.activePlugins(plugins)
+                                withTimeoutOrNull(35_000L) {
+                                    jsPlugins.fetchStreamsForSubset(item, episode?.season ?: 0, episode?.number ?: 0, jsAll, plugins) { _, found, _ ->
+                                        if (found.isNotEmpty()) {
+                                            merged.addAll(found)
+                                            publish()
+                                        }
+                                    }
+                                }
+                            }
+                            "provider" -> {
+                                val target = plugins.firstOrNull { !it.disabled && it.id == providerId }
+                                if (target != null) {
+                                    if (target.kind == "kino-js") {
+                                        withTimeoutOrNull(30_000L) {
+                                            jsPlugins.fetchStreamsForSubset(item, episode?.season ?: 0, episode?.number ?: 0, listOf(target), plugins) { _, found, _ ->
+                                                if (found.isNotEmpty()) {
+                                                    merged.addAll(found)
+                                                    publish()
+                                                }
+                                            }
+                                        }
+                                    } else if (target.hasStream) {
+                                        runCatching {
+                                            stremio.fetchStreams(item, episode, listOf(target)) { found ->
+                                                if (found.isNotEmpty()) {
+                                                    merged.addAll(found)
+                                                    publish()
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            else -> {
+                                coroutineScope {
+                                    val sJob = launch {
+                                        runCatching {
+                                            stremio.fetchStreams(item, episode, plugins) { found ->
+                                                if (found.isNotEmpty()) {
+                                                    merged.addAll(found)
+                                                    publish()
+                                                }
+                                            }
+                                        }
+                                    }
+                                    val jJob = launch {
+                                        val jsAll = jsPlugins.activePlugins(plugins)
+                                        val waves = SourceIntelligence.planPluginWaves(jsAll, titleCategory, ignoreCooldown = true)
+                                        for (wave in listOf(waves.wave1, waves.wave2, waves.wave3)) {
+                                            if (wave.isEmpty()) continue
+                                            withTimeoutOrNull(25_000L) {
+                                                jsPlugins.fetchStreamsForSubset(item, episode?.season ?: 0, episode?.number ?: 0, wave, plugins) { _, found, _ ->
+                                                    if (found.isNotEmpty()) {
+                                                        merged.addAll(found)
+                                                        publish()
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                    sJob.join()
+                                    jJob.join()
+                                }
+                                hasMoreWaves = false
+                            }
+                        }
+                    } finally {
+                        pickerSearching = false
+                    }
+                }
+            }
             SourcePickerDialog(
                 title = titleHeader,
                 sources = sessionRanked,
-                loading = searchStatus != null,
+                loading = searchStatus != null || pickerSearching,
+                isEpisode = episode != null,
+                providers = activeProviders,
+                hasMoreWaves = hasMoreWaves,
+                onSearchDirective = { mode, providerId -> runDirectedSearch(mode, providerId) },
                 onSelect = { src ->
                     showSourcesSheet = false
+                    pickerSearchJob?.cancel()
+                    jsPlugins.releaseForPlayback()
+                    val prev = activePlayedSource
                     val pos = player.state.value.positionMs
+                    if (prev != null && prev.id != src.id && pos < 30_000L && playSuccessRecordedFor != prev.id) {
+                        SourceIntelligence.recordPlayOutcome(prev.addonId, titleCategory, false)
+                    }
                     startChosen(src, sessionRanked, if (pos > 5_000L) pos else initialResumeMs)
                 },
-                onDismiss = { showSourcesSheet = false },
+                onDismiss = {
+                    showSourcesSheet = false
+                    pickerSearchJob?.cancel()
+                    jsPlugins.releaseForPlayback()
+                },
             )
         }
     }
@@ -1437,31 +1664,72 @@ private suspend fun searchPlayerSources(
     onNothing: (String) -> Unit,
 ) = coroutineScope {
     val startedAt = System.currentTimeMillis()
+    val category = SourceIntelligence.classifyTitle(item)
+    val cacheKey = SourceIntelligence.cacheKey(item.id, episode?.season ?: 0, episode?.number ?: 0)
+
+    // Fast path: reuse valid cached sources (25 min for directs, 12 h for torrents).
+    val cached = SourceIntelligence.getCachedSources(cacheKey)
+    if (!cached.isNullOrEmpty()) {
+        val rankedCached = withContext(Dispatchers.Default) {
+            SourceRanker.rank(
+                cached,
+                SourceRanker.forTitle(sourcePrefs, item),
+                mediaCaps,
+                isEpisode = episode != null,
+                isLowMemory = isLowMemory,
+                runtimeMin = SourceRanker.runtimeMinutesOf(item, episode),
+                category = category,
+            )
+        }
+        val bestCached = rankedCached.firstOrNull()
+        if (bestCached != null) {
+            Log.i(PLAY_TAG, "auto-pick (TTL cache): ${bestCached.addonName} · ${bestCached.title.take(80)}")
+            onStatus("Cargando…")
+            onRanked(rankedCached, bestCached)
+            return@coroutineScope
+        }
+    }
+
     val jsActive = jsPlugins.activePlugins(plugins)
-    val pendingJs = java.util.Collections.synchronizedSet(LinkedHashSet(jsActive.map { it.name }))
+    val waves = SourceIntelligence.planPluginWaves(
+        jsActive,
+        category,
+        ignoreCooldown = false,
+        wave1Size = 2,
+        wave2Size = 2,
+    )
+    val orderedWaves = listOf(waves.wave1, waves.wave2, waves.wave3).filter { it.isNotEmpty() }
+    val pendingJs = java.util.Collections.synchronizedSet(LinkedHashSet(orderedWaves.flatten().map { it.name }))
     val stremioList = java.util.Collections.synchronizedList(mutableListOf<StreamSource>())
     var stremioDone = false
     val jsList = java.util.Collections.synchronizedList(mutableListOf<StreamSource>())
-    var jsDone = jsActive.isEmpty()
+    var jsDone = orderedWaves.isEmpty()
     var firstResultAt = 0L
 
     onStatus("Preparando el video…")
     val stremioJob = launch {
         runCatching {
-            // Each slow addon publishes its rows while the rest are still running.
+            // Lightweight HTTP/JSON Stremio sources (torrents & direct) never open WebViews.
             stremio.fetchStreams(item, episode, plugins) { found -> stremioList.addAll(found) }
         }
         stremioDone = true
-        // Auto-play skips Detail: start the torrent engine (DHT) here while the pick grace runs.
-        if (synchronized(stremioList) { stremioList.any { it.infoHash.isNotBlank() } }) {
-            launch(Dispatchers.IO) { runCatching { RustServiceBridge.callRpc("torrentWarm") } }
-        }
     }
     val jsJob = launch {
-        withTimeoutOrNull(70_000L) {
-            jsPlugins.fetchStreamsForTitle(item, episode?.season ?: 0, episode?.number ?: 0, plugins) { plugin, found, _ ->
-                jsList.addAll(found)
-                pendingJs.remove(plugin.name)
+        val maxJsMs = if (isLowMemory) 28_000L else 45_000L
+        withTimeoutOrNull(maxJsMs) {
+            for ((idx, wave) in orderedWaves.withIndex()) {
+                jsPlugins.fetchStreamsForSubset(
+                    item = item,
+                    season = episode?.season ?: 0,
+                    episode = episode?.number ?: 0,
+                    targets = wave,
+                    allInstalled = plugins,
+                ) { plugin, found, _ ->
+                    jsList.addAll(found)
+                    pendingJs.remove(plugin.name)
+                }
+                // Stop launching heavier waves once Wave 1/2 already delivered good direct streams.
+                if (jsList.size >= 2 && idx < orderedWaves.lastIndex) break
             }
         }
         pendingJs.clear()
@@ -1474,6 +1742,7 @@ private suspend fun searchPlayerSources(
             SourceRanker.rank(
                 all, SourceRanker.forTitle(sourcePrefs, item), mediaCaps, isEpisode = episode != null, isLowMemory = isLowMemory,
                 runtimeMin = SourceRanker.runtimeMinutesOf(item, episode),
+                category = category,
             )
         }
     }
@@ -1506,33 +1775,26 @@ private suspend fun searchPlayerSources(
     }
 
     val waitedMs = System.currentTimeMillis() - startedAt
+    // Kill on Play: cancel every pending search coroutine and release Chromium WebViews immediately
+    // so ExoPlayer gets full RAM and CPU on 1 GB Fire TV instead of fighting background scrapers.
+    stremioJob.cancel()
+    jsJob.cancel()
+    jsPlugins.releaseForPlayback()
+
     if (picked == null) {
-        jsJob.cancel()
         val why = jsPlugins.lastFailures.take(2).joinToString(" · ")
         Log.w(PLAY_TAG, "no sources after $waitedMs ms ($why)")
         onNothing(why.ifEmpty { "No se encontraron fuentes para este título" })
         return@coroutineScope
     }
+    SourceIntelligence.putCachedSources(cacheKey, ranked)
     Log.i(
         PLAY_TAG,
-        "auto-pick after $waitedMs ms: ${picked.addonName} · ${picked.title.take(80)} direct=${picked.isDirect} " +
-            "(${ranked.count { it.isDirect }} directas, ${ranked.count { it.isTorrent }} torrents, " +
-            "pendientes=${synchronized(pendingJs) { pendingJs.toList() }})",
+        "auto-pick after $waitedMs ms (Kill on Play): ${picked.addonName} · ${picked.title.take(80)} direct=${picked.isDirect} " +
+            "(${ranked.count { it.isDirect }} directas, ${ranked.count { it.isTorrent }} torrents)",
     )
     onStatus("Cargando…")
     onRanked(ranked, picked)
-
-    // Slow Stremio/JS sources keep answering in the background: they join the picker and fallbacks.
-    if (!stremioDone || !jsJob.isCompleted) {
-        if (!stremioDone) stremioJob.join()
-        if (!jsJob.isCompleted) jsJob.join()
-        val count = stremioList.size + jsList.size
-        if (count != rankedCount) {
-            val late = rankAll()
-            Log.i(PLAY_TAG, "late sources: ${late.count { it.isDirect }} directas")
-            onRanked(late, null)
-        }
-    }
 }
  
 

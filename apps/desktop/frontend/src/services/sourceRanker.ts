@@ -1,5 +1,6 @@
 import type { SourcePrefs, StreamSource } from '../types/models';
 import { autoTargetQuality, detectPlaybackEnv, type PlaybackEnv } from './deviceProfile';
+import { intelligenceScoreBonus, type ContentCategory } from './sourceIntelligence';
 
 export const LANG_LABELS: Record<string, string> = {
   latino: 'Latino',
@@ -538,6 +539,8 @@ export function rankSources(
   env?: PlaybackEnv,
   /** TMDB runtime of the movie/episode (0 = unknown: 120 min movie, 45 min episode). */
   runtimeMin = 0,
+  /** Optional content category for adaptive per-category routing bonuses. */
+  category?: ContentCategory,
 ): StreamSource[] {
   const playbackEnv = env ?? detectPlaybackEnv();
   const target = effectiveTargetQuality(prefs, playbackEnv);
@@ -623,8 +626,9 @@ export function rankSources(
         if (isAuto && s.isRemux) score -= 80;
       }
 
-      // 7. Playback history: per source, plus a little per plugin
+      // 7. Playback history: per source, plus adaptive per-category provider score
       score += healthScore(s);
+      if (category) score += intelligenceScoreBonus(s.addonId, category);
 
       return { ...s, score };
     })
@@ -636,11 +640,15 @@ export function rankSources(
 
 /** Max sources kept after ranking so multi-plugin searches stay fast and lean on TV and PC. */
 export const MAX_RANKED_SOURCES = 40;
+/** Guaranteed top torrents preserved per active torrent provider so no single addon crowds out the rest. */
+export const MIN_TORRENTS_PER_PROVIDER = 3;
 
 /**
- * Caps a ranked list to [maxTotal] while guaranteeing representation for the main useful
- * languages (Latino, Castellano/Español, Inglés, and Japonés/Original for anime), preserving
- * the exact ranked order.
+ * Caps a ranked list to [maxTotal] while guaranteeing:
+ * 1. At least the top 3 torrents from every active torrent provider (and top 2 per direct provider),
+ * 2. Balanced representation for the main useful languages (Latino, Castellano/Español, Inglés,
+ *    and Japonés/Original for anime),
+ * preserving the exact ranked order.
  */
 export function capRankedSources(
   ranked: StreamSource[],
@@ -649,6 +657,29 @@ export function capRankedSources(
 ): StreamSource[] {
   if (ranked.length <= maxTotal) return ranked;
   const picked = new Set<number>();
+
+  // 1. Guarantee fair representation per provider: top 3 torrents per torrent provider, top 2 per direct provider.
+  const torrentPerAddon = new Map<string, number>();
+  const directPerAddon = new Map<string, number>();
+  for (let i = 0; i < ranked.length && picked.size < maxTotal; i++) {
+    const s = ranked[i];
+    const isDirect = isDirectSource(s);
+    const addonKey = s.addonId || s.addonName || 'unknown';
+    if (!isDirect) {
+      const count = torrentPerAddon.get(addonKey) ?? 0;
+      if (count < MIN_TORRENTS_PER_PROVIDER) {
+        picked.add(i);
+        torrentPerAddon.set(addonKey, count + 1);
+      }
+    } else {
+      const count = directPerAddon.get(addonKey) ?? 0;
+      if (count < 2) {
+        picked.add(i);
+        directPerAddon.set(addonKey, count + 1);
+      }
+    }
+  }
+
   const takeMatching = (limit: number, pred: (s: StreamSource) => boolean) => {
     let n = 0;
     for (let i = 0; i < ranked.length && n < limit && picked.size < maxTotal; i++) {
@@ -659,19 +690,118 @@ export function capRankedSources(
       }
     }
   };
-  // Reserve slots per language so a flood of English torrents never hides Latino/Spanish/Japanese.
-  takeMatching(16, (s) => s.langs.includes('latino'));
-  takeMatching(8, (s) => s.langs.includes('castellano') || s.langs.includes('es'));
+  // 2. Reserve slots per language so a flood of English torrents never hides Latino/Spanish/Japanese.
+  takeMatching(12, (s) => s.langs.includes('latino'));
+  takeMatching(6, (s) => s.langs.includes('castellano') || s.langs.includes('es'));
   if (prefs.anime) {
-    takeMatching(10, (s) => s.langs.includes('ja') || s.isOriginal);
+    takeMatching(8, (s) => s.langs.includes('ja') || s.isOriginal);
   } else {
-    takeMatching(10, (s) => s.langs.includes('en') || s.isOriginal);
+    takeMatching(8, (s) => s.langs.includes('en') || s.isOriginal);
   }
-  // Fill remaining slots with the highest-ranked sources overall.
+  // 3. Fill remaining slots with the highest-ranked sources overall.
   for (let i = 0; i < ranked.length && picked.size < maxTotal; i++) {
     picked.add(i);
   }
   return ranked.filter((_, i) => picked.has(i));
+}
+
+export type PickerLangFilter = 'all' | 'latino' | 'castellano' | 'original' | 'multi';
+export type PickerTypeFilter = 'all' | 'direct' | 'torrent';
+export type PickerQualityFilter = 'all' | '4K' | '1080p' | 'light';
+export type PickerSortMode = 'recommended' | 'fastest' | 'quality' | 'lightest';
+
+export interface SourcePickerFilters {
+  lang: PickerLangFilter;
+  type: PickerTypeFilter;
+  quality: PickerQualityFilter;
+  sort: PickerSortMode;
+  /** Empty string = all providers. */
+  provider: string;
+}
+
+export const DEFAULT_PICKER_FILTERS: SourcePickerFilters = {
+  lang: 'all',
+  type: 'all',
+  quality: 'all',
+  sort: 'recommended',
+  provider: '',
+};
+
+const QUALITY_RANK_ORDER: Record<StreamSource['quality'], number> = {
+  '4K': 4,
+  '1080p': 3,
+  '720p': 2,
+  SD: 1,
+  unknown: 2,
+};
+
+/** Applies the 5 interactive "Buscar fuentes" filters and sort mode to a ranked source list. */
+export function applySourcePickerFilters(
+  sources: StreamSource[],
+  filters: SourcePickerFilters,
+  isEpisode = false,
+): StreamSource[] {
+  const lightMaxBytes = isEpisode ? 900 * 1_048_576 : 2_600 * 1_048_576;
+
+  const filtered = sources.filter((s) => {
+    const direct = isDirectSource(s);
+    if (filters.type === 'direct' && !direct) return false;
+    if (filters.type === 'torrent' && direct) return false;
+
+    if (filters.provider && s.addonId !== filters.provider && s.addonName !== filters.provider) {
+      return false;
+    }
+
+    if (filters.lang !== 'all') {
+      if (filters.lang === 'latino' && !s.langs.includes('latino')) return false;
+      if (filters.lang === 'castellano' && !s.langs.includes('castellano') && !s.langs.includes('es')) return false;
+      if (filters.lang === 'original' && !s.langs.includes('en') && !s.langs.includes('ja') && !s.isOriginal) return false;
+      if (filters.lang === 'multi' && s.langs.length < 2) return false;
+    }
+
+    if (filters.quality !== 'all') {
+      if (filters.quality === '4K' && s.quality !== '4K') return false;
+      if (filters.quality === '1080p' && s.quality !== '1080p') return false;
+      if (filters.quality === 'light') {
+        const isSmallQuality = s.quality === '720p' || s.quality === 'SD' || (direct && s.quality === 'unknown');
+        const isLightFile = !direct && s.sizeBytes > 0 && s.sizeBytes <= lightMaxBytes;
+        if (!isSmallQuality && !isLightFile) return false;
+      }
+    }
+
+    return true;
+  });
+
+  if (filters.sort === 'recommended') return filtered;
+
+  return [...filtered].sort((a, b) => {
+    if (filters.sort === 'fastest') {
+      const aDir = isDirectSource(a) ? 1 : 0;
+      const bDir = isDirectSource(b) ? 1 : 0;
+      if (aDir !== bDir) return bDir - aDir;
+      if (!aDir && !bDir && a.seeders !== b.seeders) return b.seeders - a.seeders;
+      return b.score - a.score;
+    }
+    if (filters.sort === 'quality') {
+      const qa = QUALITY_RANK_ORDER[a.quality] ?? 0;
+      const qb = QUALITY_RANK_ORDER[b.quality] ?? 0;
+      if (qa !== qb) return qb - qa;
+      const hdrDiff = (b.isHdr ? 1 : 0) - (a.isHdr ? 1 : 0);
+      if (hdrDiff !== 0) return hdrDiff;
+      return b.score - a.score;
+    }
+    if (filters.sort === 'lightest') {
+      const aDir = isDirectSource(a);
+      const bDir = isDirectSource(b);
+      if (aDir && !bDir) return -1;
+      if (!aDir && bDir) return 1;
+      const sa = a.sizeBytes > 0 ? a.sizeBytes : Number.MAX_SAFE_INTEGER;
+      const sb = b.sizeBytes > 0 ? b.sizeBytes : Number.MAX_SAFE_INTEGER;
+      if (sa !== sb) return sa - sb;
+      return b.score - a.score;
+    }
+    return b.score - a.score;
+  });
 }
 
 /** Torrents with fewer known seeders than this are never listed (dead or near-dead swarms). */

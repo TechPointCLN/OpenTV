@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "updatedAt": "2026-12-06",
+  "hints": {
+    "movie_recent": ["cuevana-pro", "pelispedia", "sololatino", "torrentio"],
+    "movie_classic": ["torrentio", "mediafusion", "cuevana-pro", "pelispedia"],
+    "series": ["serieskao", "cuevana-pro", "sololatino", "torrentio"],
+    "anime": ["animes", "animeflv", "torrentio"],
+    "kids": ["cuevana-pro", "pelispedia", "sololatino", "torrentio"]
+  },
+  "degraded": [],
+  "disabled": []
+}

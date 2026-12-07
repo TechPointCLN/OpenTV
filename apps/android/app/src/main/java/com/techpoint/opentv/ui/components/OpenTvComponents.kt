@@ -843,27 +843,70 @@ fun SourcePickerDialog(
     title: String,
     sources: List<StreamSource>,
     loading: Boolean,
+    isEpisode: Boolean = false,
+    providers: List<Pair<String, String>> = emptyList(),
+    hasMoreWaves: Boolean = false,
+    onSearchDirective: ((mode: String, providerId: String?) -> Unit)? = null,
     onSelect: (StreamSource) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val ui = LocalOpenTvUi.current
-    var qualityFilter by remember { mutableStateOf("all") }
-    var langFilter by remember { mutableStateOf("all") }
-    var typeFilter by remember { mutableStateOf("all") }
+    var filters by remember { mutableStateOf(SourceRanker.SourcePickerFilters()) }
 
-    val options = remember(sources) { SourceRanker.pickerFilterOptions(sources) }
-    val filtered = remember(sources, qualityFilter, langFilter, typeFilter) {
-        sources.filter { s ->
-            SourceRanker.matchesQualityFilter(s, qualityFilter) &&
-                SourceRanker.matchesLangFilter(s, langFilter) &&
-                SourceRanker.matchesTypeFilter(s, typeFilter)
+    val langOptions = remember {
+        listOf(
+            SourceRanker.PickerOption("all", "Todos", -1),
+            SourceRanker.PickerOption("latino", "Latino", -1),
+            SourceRanker.PickerOption("castellano", "Castellano", -1),
+            SourceRanker.PickerOption("original", "Inglés / Original", -1),
+            SourceRanker.PickerOption("multi", "Multi-audio", -1),
+        )
+    }
+    val typeOptions = remember {
+        listOf(
+            SourceRanker.PickerOption("all", "Todas", -1),
+            SourceRanker.PickerOption("direct", "Directas", -1),
+            SourceRanker.PickerOption("torrent", "Torrents", -1),
+        )
+    }
+    val qualityOptions = remember {
+        listOf(
+            SourceRanker.PickerOption("all", "Todas", -1),
+            SourceRanker.PickerOption("4K", "4K", -1),
+            SourceRanker.PickerOption("1080p", "1080p", -1),
+            SourceRanker.PickerOption("light", "720p / Ligero", -1),
+        )
+    }
+    val sortOptions = remember {
+        listOf(
+            SourceRanker.PickerOption("recommended", "Recomendadas", -1),
+            SourceRanker.PickerOption("fastest", "Más rápidas", -1),
+            SourceRanker.PickerOption("quality", "Mejor calidad", -1),
+            SourceRanker.PickerOption("lightest", "Menor peso", -1),
+        )
+    }
+    val providerOptions = remember(providers, sources) {
+        val map = LinkedHashMap<String, String>()
+        for ((id, name) in providers) {
+            if (id.isNotBlank() && name.isNotBlank()) map[id] = name
         }
+        for (s in sources) {
+            val id = s.addonId.ifBlank { s.addonName }
+            if (id.isNotBlank() && id !in map) map[id] = s.addonName.ifBlank { id }
+        }
+        buildList {
+            add(SourceRanker.PickerOption("", "Todos", -1))
+            map.forEach { (id, name) -> add(SourceRanker.PickerOption(id, name, -1)) }
+        }
+    }
+
+    val filtered = remember(sources, filters, isEpisode) {
+        SourceRanker.applySourcePickerFilters(sources, filters, isEpisode)
             // Rows are keyed by id: two installs of the same plugin can yield the same id.
             .distinctBy { it.id }
     }
     val recommended = filtered.firstOrNull()
     val others = if (filtered.size > 1) filtered.drop(1) else emptyList()
-    val anyFilter = qualityFilter != "all" || langFilter != "all" || typeFilter != "all"
 
     // TV: land on the recommended source once, so OK plays the best pick right away.
     val recFocus = remember { FocusRequester() }
@@ -885,14 +928,14 @@ fun SourcePickerDialog(
             shape = RoundedCornerShape(20.dp),
             border = BorderStroke(1.dp, OpenTvColors.GlassBorderStrong),
             modifier = Modifier
-                .fillMaxWidth(if (ui.isTv) 0.74f else 0.95f)
-                .fillMaxHeight(0.86f),
+                .fillMaxWidth(if (ui.isTv) 0.80f else 0.95f)
+                .fillMaxHeight(0.88f),
         ) {
             Column(modifier = Modifier.fillMaxSize()) {
-                // Header + dropdown filters
+                // Header + interactive smart filters
                 Column(
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp),
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -900,7 +943,7 @@ fun SourcePickerDialog(
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Column(Modifier.weight(1f)) {
-                            Text("Elegir fuente", style = MaterialTheme.typography.headlineMedium)
+                            Text("Buscar fuentes", style = MaterialTheme.typography.headlineMedium)
                             Text(title, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                         OpenTvRoundIconButton(Icons.Rounded.Close, "Cerrar", onDismiss, size = 36.dp)
@@ -911,17 +954,60 @@ fun SourcePickerDialog(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                     ) {
-                        PickerSelect("Calidad", qualityFilter, options.quality, { qualityFilter = it })
-                        PickerSelect("Idioma", langFilter, options.lang, { langFilter = it })
-                        PickerSelect("Tipo", typeFilter, options.type, { typeFilter = it })
-                        if (anyFilter) {
+                        PickerSelect(
+                            label = "Idioma",
+                            value = filters.lang,
+                            options = langOptions,
+                            onChange = { filters = filters.copy(lang = it) },
+                            compact = ui.isTv,
+                        )
+                        PickerSelect(
+                            label = "Tipo",
+                            value = filters.type,
+                            options = typeOptions,
+                            onChange = { next ->
+                                filters = filters.copy(type = next)
+                                val mode = when (next) {
+                                    "torrent" -> "torrents"
+                                    "direct" -> "direct"
+                                    else -> "full"
+                                }
+                                onSearchDirective?.invoke(mode, null)
+                            },
+                            compact = ui.isTv,
+                        )
+                        PickerSelect(
+                            label = "Calidad",
+                            value = filters.quality,
+                            options = qualityOptions,
+                            onChange = { filters = filters.copy(quality = it) },
+                            compact = ui.isTv,
+                        )
+                        PickerSelect(
+                            label = "Ordenar",
+                            value = filters.sort,
+                            options = sortOptions,
+                            onChange = { filters = filters.copy(sort = it) },
+                            compact = ui.isTv,
+                        )
+                        if (providerOptions.size > 2) {
+                            PickerSelect(
+                                label = "Proveedor",
+                                value = filters.provider,
+                                options = providerOptions,
+                                onChange = { next ->
+                                    filters = filters.copy(provider = next)
+                                    if (next.isNotBlank()) onSearchDirective?.invoke("provider", next)
+                                },
+                                compact = ui.isTv,
+                            )
+                        }
+                    }
+                    if (filters.isActive) {
+                        Row(modifier = Modifier.fillMaxWidth()) {
                             OpenTvGlassButton(
                                 text = "Quitar filtros",
-                                onClick = {
-                                    qualityFilter = "all"
-                                    langFilter = "all"
-                                    typeFilter = "all"
-                                },
+                                onClick = { filters = SourceRanker.SourcePickerFilters() },
                             )
                         }
                     }
@@ -984,10 +1070,18 @@ fun SourcePickerDialog(
                 ) {
                     val count = "${filtered.size} ${if (filtered.size == 1) "fuente" else "fuentes"}"
                     Text(
-                        if (loading && sources.isNotEmpty()) "$count · buscando más…" else count,
+                        if (loading) "$count · buscando más…" else count,
                         style = MaterialTheme.typography.labelMedium,
                     )
-                    OpenTvGlassButton(text = "Cancelar", onClick = onDismiss)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (hasMoreWaves && !loading && onSearchDirective != null) {
+                            OpenTvGlassButton(
+                                text = "Buscar más fuentes",
+                                onClick = { onSearchDirective("full", null) },
+                            )
+                        }
+                        OpenTvGlassButton(text = "Cancelar", onClick = onDismiss)
+                    }
                 }
             }
         }

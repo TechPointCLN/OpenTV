@@ -824,15 +824,37 @@ impl TorrentEngine {
             let sess_c = session.clone();
             let tx_c = tx.clone();
             let gen_c = self.race_gen.clone();
+            let meta_path = self
+                .cache_dir
+                .parent()
+                .unwrap_or(&self.cache_dir)
+                .join("meta")
+                .join(format!("{}.torrent", job.cand.hash));
             let jh = tokio::spawn(async move {
-                let mut added = sess_c
-                    .add_torrent(
-                        AddTorrent::from_url(magnet.clone()),
-                        Some(make_opts(known_file.map(|i| vec![i]))),
-                    )
-                    .await;
-                // An out-of-range fileIdx makes librqbit reject the add: retry without it.
-                if added.is_err() && known_file.is_some() && gen_c.load(Ordering::SeqCst) == my_gen {
+                // Fast path: reuse cached `.torrent` metadata from disk (skips 2-5 s BEP-9 peer discovery,
+                // especially huge for season packs and reopens).
+                let cached_bytes = tokio::fs::read(&meta_path)
+                    .await
+                    .ok()
+                    .filter(|b| !b.is_empty() && b.len() <= 8 * 1024 * 1024);
+
+                let mut added = if let Some(ref raw) = cached_bytes {
+                    sess_c
+                        .add_torrent(
+                            AddTorrent::from_bytes(raw.clone()),
+                            Some(make_opts(known_file.map(|i| vec![i]))),
+                        )
+                        .await
+                } else {
+                    sess_c
+                        .add_torrent(
+                            AddTorrent::from_url(magnet.clone()),
+                            Some(make_opts(known_file.map(|i| vec![i]))),
+                        )
+                        .await
+                };
+                // If cached bytes or an out-of-range fileIdx failed, retry cleanly with magnet URL.
+                if added.is_err() && gen_c.load(Ordering::SeqCst) == my_gen {
                     added = sess_c
                         .add_torrent(AddTorrent::from_url(magnet), Some(make_opts(None)))
                         .await;
@@ -843,6 +865,19 @@ impl TorrentEngine {
                             if gen_c.load(Ordering::SeqCst) != my_gen {
                                 let _ = sess_c.delete(TorrentIdOrHash::Id(h.id()), true).await;
                                 return;
+                            }
+                            if cached_bytes.is_none() {
+                                if let Ok(raw) = h.with_metadata(|m| m.torrent_bytes.clone()) {
+                                    if !raw.is_empty() && raw.len() <= 8 * 1024 * 1024 {
+                                        let p = meta_path.clone();
+                                        tokio::spawn(async move {
+                                            if let Some(dir) = p.parent() {
+                                                let _ = tokio::fs::create_dir_all(dir).await;
+                                            }
+                                            let _ = tokio::fs::write(&p, raw.as_ref()).await;
+                                        });
+                                    }
+                                }
                             }
                             Ok(h)
                         }

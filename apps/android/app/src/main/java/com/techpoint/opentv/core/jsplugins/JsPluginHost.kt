@@ -17,6 +17,7 @@ import com.techpoint.opentv.core.model.InstalledPlugin
 import com.techpoint.opentv.core.model.LiveChannel
 import com.techpoint.opentv.core.model.MediaItem
 import com.techpoint.opentv.core.model.StreamSource
+import com.techpoint.opentv.core.ranking.SourceIntelligence
 import com.techpoint.opentv.core.ranking.PlaybackProfile
 import com.techpoint.opentv.service.RustServiceBridge
 import kotlinx.coroutines.CancellationException
@@ -84,16 +85,21 @@ class JsPluginHost(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
-    private val maxViews = if (isLowMemory) 4 else 6
-    /** 1 GB Fire TV keeps the short teardown; roomier devices keep warm sandboxes longer. */
-    private val idleMs = if (isLowMemory) 60_000L else 300_000L
+    private val maxViews = if (isLowMemory) 2 else 5
+    /** 1 GB Fire TV tears down idle WebViews in 8 s (and immediately on play); roomier devices keep them 2 min. */
+    private val idleMs = if (isLowMemory) 8_000L else 120_000L
     private val views = ConcurrentHashMap<String, PluginView>()
     private val viewsMutex = Mutex()
-    private val querySlots = Semaphore(maxViews - 1)
+    /** Strictly 1 JS plugin WebView at a time on 1 GB Fire TV so Chromium never starves ExoPlayer/Compose. */
+    private val querySlots = Semaphore(if (isLowMemory) 1 else (maxViews - 1))
 
     private val contexts = ConcurrentHashMap<String, PluginContext>()
     private val loadedCode = ConcurrentHashMap<String, Int>()
     private val names = ConcurrentHashMap<String, List<String>>()
+    /** Plugins that need a real browser (`kino.browser.*`) or cross-plugin door fall back to WebView. */
+    private val quickJsFallback = ConcurrentHashMap.newKeySet<String>()
+    /** Cached `(code, manifest, allowLan)` for QuickJS execution without instantiating any WebView. */
+    private val quickJsSources = ConcurrentHashMap<String, Triple<String, JsonObject, Boolean>>()
     private val loadMutexes = ConcurrentHashMap<String, Mutex>()
     /** base -> last known source; `at` 0 means "from the disk cache, not yet revalidated". */
     private val codeCache = ConcurrentHashMap<String, SourceEntry>()
@@ -138,6 +144,76 @@ class JsPluginHost(
         }
 
     /**
+     * Queries a specific subset of kino JS plugins (e.g., Wave 1, Wave 2, or a single chosen provider)
+     * while keeping [allInstalled] registered for helper doors (`consumes`).
+     */
+    suspend fun fetchStreamsForSubset(
+        item: MediaItem,
+        season: Int,
+        episode: Int,
+        targets: List<InstalledPlugin>,
+        allInstalled: List<InstalledPlugin>,
+        onPluginDone: ((plugin: InstalledPlugin, sources: List<StreamSource>, failure: String?) -> Unit)? = null,
+    ): List<StreamSource> {
+        installed = allInstalled
+        val jsPlugins = activePlugins(targets)
+        if (jsPlugins.isEmpty()) {
+            lastFailures = emptyList()
+            return emptyList()
+        }
+        val category = SourceIntelligence.classifyTitle(item)
+        val failures = java.util.Collections.synchronizedList(mutableListOf<String>())
+        val out = coroutineScope {
+            jsPlugins.map { plugin ->
+                async {
+                    val t0 = SystemClock.elapsedRealtime()
+                    var failure: String? = null
+                    val found = try {
+                        if (plugin.id !in quickJsFallback) {
+                            try {
+                                querySinglePlugin(plugin, item, season, episode, useQuickJs = true)
+                            } catch (e: CallError) {
+                                if (e.code == "needs_webview") {
+                                    quickJsFallback.add(plugin.id)
+                                    Log.i(TAG, "${plugin.name}: requiere WebView (${e.message}), usando fallback")
+                                    querySlots.withPermit { withView(plugin.id) { querySinglePlugin(plugin, item, season, episode, useQuickJs = false) } }
+                                } else {
+                                    throw e
+                                }
+                            }
+                        } else {
+                            querySlots.withPermit { withView(plugin.id) { querySinglePlugin(plugin, item, season, episode, useQuickJs = false) } }
+                        }
+                    } catch (e: CallError) {
+                        failure = JsPluginMatch.failureMessage(plugin.name, e.code, e.message.orEmpty(), e.userMessage)
+                        emptyList()
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        failure = JsPluginMatch.failureMessage(plugin.name, "error", e.message.orEmpty(), "")
+                        emptyList()
+                    }
+                    val latencyMs = (SystemClock.elapsedRealtime() - t0).coerceAtLeast(1L)
+                    SourceIntelligence.recordQueryOutcome(
+                        addonId = plugin.id,
+                        category = category,
+                        foundCount = found.size,
+                        latencyMs = latencyMs,
+                        failed = failure != null,
+                    )
+                    failure?.let(failures::add)
+                    if (failure != null) Log.w(TAG, "${plugin.name}: $failure (${latencyMs}ms)")
+                    else Log.i(TAG, "${plugin.name}: ${found.size} fuentes directas (${latencyMs}ms)")
+                    onPluginDone?.invoke(plugin, found, failure)
+                    found
+                }
+            }.awaitAll().flatten()
+        }
+        lastFailures = failures.toList()
+        return out
+    }
+
+    /**
      * Queries installed kino JS plugins (in parallel) for direct stream sources for a movie/episode.
      * [onPluginDone] fires as each plugin answers (empty list on failure) so callers can rank
      * progressively instead of waiting for the slowest site.
@@ -148,40 +224,7 @@ class JsPluginHost(
         episode: Int,
         plugins: List<InstalledPlugin>,
         onPluginDone: ((plugin: InstalledPlugin, sources: List<StreamSource>, failure: String?) -> Unit)? = null,
-    ): List<StreamSource> {
-        installed = plugins
-        val jsPlugins = activePlugins(plugins)
-        if (jsPlugins.isEmpty()) {
-            lastFailures = emptyList()
-            return emptyList()
-        }
-        val failures = java.util.Collections.synchronizedList(mutableListOf<String>())
-        val out = coroutineScope {
-            jsPlugins.map { plugin ->
-                async {
-                    var failure: String? = null
-                    val found = try {
-                        querySlots.withPermit { withView(plugin.id) { querySinglePlugin(plugin, item, season, episode) } }
-                    } catch (e: CallError) {
-                        failure = JsPluginMatch.failureMessage(plugin.name, e.code, e.message.orEmpty(), e.userMessage)
-                        emptyList()
-                    } catch (e: kotlinx.coroutines.CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        failure = JsPluginMatch.failureMessage(plugin.name, "error", e.message.orEmpty(), "")
-                        emptyList()
-                    }
-                    failure?.let(failures::add)
-                    if (failure != null) Log.w(TAG, "${plugin.name}: $failure")
-                    else Log.i(TAG, "${plugin.name}: ${found.size} fuentes directas")
-                    onPluginDone?.invoke(plugin, found, failure)
-                    found
-                }
-            }.awaitAll().flatten()
-        }
-        lastFailures = failures.toList()
-        return out
-    }
+    ): List<StreamSource> = fetchStreamsForSubset(item, season, episode, plugins, plugins, onPluginDone)
 
     /** Calls `live()` on every enabled JS live adapter, in parallel. */
     suspend fun fetchLiveChannels(plugins: List<InstalledPlugin>): List<LiveChannel> {
@@ -258,9 +301,17 @@ class JsPluginHost(
         item: MediaItem,
         season: Int,
         episode: Int,
+        useQuickJs: Boolean = false,
     ): List<StreamSource> {
-        val exported = ensureLoaded(plugin.id, plugin.name, plugin.rawRepoBase, plugin.allowLan)
+        val exported = if (useQuickJs) {
+            ensureLoadedQuickJs(plugin.id, plugin.name, plugin.rawRepoBase, plugin.allowLan)
+        } else {
+            ensureLoaded(plugin.id, plugin.name, plugin.rawRepoBase, plugin.allowLan)
+        }
         if ("resolve" !in exported) throw CallError("El plugin no tiene resolve", "not_supported")
+
+        suspend fun invokeFn(fn: String, arg: JsonElement, timeoutMs: Long): JsonElement? =
+            if (useQuickJs) callPluginQuickJs(plugin.id, fn, arg, timeoutMs) else callPlugin(plugin.id, fn, arg, timeoutMs)
 
         val kind = if (item.isSeries) "series" else "movie"
         val year = item.year.take(4).toIntOrNull() ?: 0
@@ -284,7 +335,7 @@ class JsPluginHost(
         val rows = mutableListOf<JsPluginMatch.StreamRow>()
         var lastError: CallError? = null
         if ("search" in exported) {
-            val hitsRaw = callPlugin(plugin.id, "search", searchArg, SEARCH_MS)
+            val hitsRaw = invokeFn("search", searchArg, SEARCH_MS)
             val list = (hitsRaw as? JsonArray ?: (hitsRaw as? JsonObject)?.let { it["items"] as? JsonArray ?: it["results"] as? JsonArray })
                 ?.mapNotNull { it as? JsonObject }.orEmpty()
             val hits = JsPluginMatch.pickSearchHits(list, query)
@@ -293,7 +344,7 @@ class JsPluginHost(
                 try {
                     var ref = hit.ref
                     if (hit.verify && !item.isSeries) {
-                        val meta = if ("details" in exported) runCatching { callPlugin(plugin.id, "details", JsonPrimitive(hit.ref), SEARCH_MS) }.getOrNull() else null
+                        val meta = if ("details" in exported) runCatching { invokeFn("details", JsonPrimitive(hit.ref), SEARCH_MS) }.getOrNull() else null
                         if (!JsPluginMatch.confirmsYear(meta, query)) {
                             lastError = CallError("Sin coincidencias", "not_found")
                             continue
@@ -301,7 +352,7 @@ class JsPluginHost(
                     }
                     if (item.isSeries && season > 0) {
                         if ("episodes" !in exported) break
-                        val epRes = callPlugin(plugin.id, "episodes", JsonPrimitive(hit.ref), EPISODES_MS)
+                        val epRes = invokeFn("episodes", JsonPrimitive(hit.ref), EPISODES_MS)
                         if (hit.verify && !JsPluginMatch.confirmsYear((epRes as? JsonObject)?.get("series"), query)) {
                             lastError = CallError("Sin coincidencias", "not_found")
                             continue
@@ -312,14 +363,15 @@ class JsPluginHost(
                             continue
                         }
                     }
-                    rows += JsPluginMatch.streamsFromResolve(callPlugin(plugin.id, "resolve", JsonPrimitive(ref), RESOLVE_MS))
+                    rows += JsPluginMatch.streamsFromResolve(invokeFn("resolve", JsonPrimitive(ref), RESOLVE_MS))
                     if (rows.isNotEmpty()) break
                 } catch (e: CallError) {
+                    if (e.code == "needs_webview") throw e
                     lastError = e
                 }
             }
         } else {
-            rows += JsPluginMatch.streamsFromResolve(callPlugin(plugin.id, "resolve", JsonPrimitive(item.title), RESOLVE_MS))
+            rows += JsPluginMatch.streamsFromResolve(invokeFn("resolve", JsonPrimitive(item.title), RESOLVE_MS))
         }
         if (rows.isEmpty()) throw lastError ?: CallError("Sin fuentes", "not_found")
 
@@ -487,6 +539,90 @@ class JsPluginHost(
             }
         }
         return names[key].orEmpty()
+    }
+
+    /** Loads a plugin in Rust QuickJS (zero WebView, ~1-2 MB RAM) and caches its exported names. */
+    private suspend fun ensureLoadedQuickJs(key: String, name: String, base: String, allowLan: Boolean): List<String> {
+        val (code, manifest) = getSource(base, allowLan)
+        contexts[key] = PluginContext(name, allowLan, manifest)
+        quickJsSources[key] = Triple(code, manifest, allowLan)
+        val cachedNames = names[key]
+        if (loadedCode[key] == code.hashCode() && !cachedNames.isNullOrEmpty()) return cachedNames
+
+        val res = RustServiceBridge.callRpc(
+            "jsPluginCall",
+            buildJsonObject {
+                put("key", key)
+                put("code", code)
+                put("fn", "__load_only")
+                put("setup", buildJsonObject {
+                    put("storage", storageFor(key))
+                    put("config", configDefaults(manifest))
+                    put("appVersion", "3.0.0")
+                })
+                put("jar", jarJson(key))
+                put("allowLan", allowLan)
+                put("timeoutMs", LOAD_MS)
+            },
+        )
+        val ok = (res["ok"] as? JsonPrimitive)?.contentOrNull == "true"
+        if (!ok) {
+            val codeStr = JsPluginMatch.str(res["code"]).ifEmpty { "needs_webview" }
+            val errStr = JsPluginMatch.str(res["error"]).ifEmpty { "Error cargando en QuickJS" }
+            throw CallError(errStr, codeStr, JsPluginMatch.str(res["userMessage"]))
+        }
+        val exported = (res["names"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.orEmpty()
+        loadedCode[key] = code.hashCode()
+        names[key] = exported
+        return exported
+    }
+
+    /** Executes one plugin function inside Rust QuickJS; throws `CallError(..., "needs_webview")` if browser/door is needed. */
+    private suspend fun callPluginQuickJs(key: String, fn: String, arg: JsonElement, timeoutMs: Long): JsonElement? {
+        val (code, manifest, allowLan) = quickJsSources[key] ?: throw CallError("Plugin no cargado", "unavailable")
+        val res = RustServiceBridge.callRpc(
+            "jsPluginCall",
+            buildJsonObject {
+                put("key", key)
+                put("code", code)
+                put("fn", fn)
+                put("args", JsonArray(listOf(arg)))
+                put("setup", buildJsonObject {
+                    put("storage", storageFor(key))
+                    put("config", configDefaults(manifest))
+                    put("appVersion", "3.0.0")
+                })
+                put("jar", jarJson(key))
+                put("allowLan", allowLan)
+                put("timeoutMs", timeoutMs)
+            },
+        )
+        val ok = (res["ok"] as? JsonPrimitive)?.contentOrNull == "true"
+        if (!ok) {
+            val codeStr = JsPluginMatch.str(res["code"]).ifEmpty { "error" }
+            val errStr = JsPluginMatch.str(res["error"]).ifEmpty { "Error del plugin JS" }
+            throw CallError(errStr, codeStr, JsPluginMatch.str(res["userMessage"]))
+        }
+        // Apply any storage mutations emitted by the plugin during the QuickJS call.
+        (res["storageOps"] as? JsonArray)?.forEach { el ->
+            val obj = el as? JsonObject ?: return@forEach
+            val op = JsPluginMatch.str(obj["op"])
+            val args = obj["args"] as? JsonObject ?: return@forEach
+            when (op) {
+                "storageSet" -> {
+                    val k = JsPluginMatch.str(args["k"])
+                    val v = JsPluginMatch.str(args["v"])
+                    if (k.isNotEmpty() && storage.size < MAX_STORAGE_ENTRIES) {
+                        storage["$key::$k"] = v.take(MAX_STORAGE_VALUE)
+                    }
+                }
+                "storageRemove" -> {
+                    val k = JsPluginMatch.str(args["k"])
+                    if (k.isNotEmpty()) storage.remove("$key::$k")
+                }
+            }
+        }
+        return res["value"]
     }
 
     private suspend fun callPlugin(key: String, fn: String, arg: JsonElement, timeoutMs: Long): JsonElement? {
@@ -833,11 +969,19 @@ class JsPluginHost(
         }
     }
 
-    /** Destroys every plugin WebView (low memory / app shutdown). */
+    /** Destroys every plugin WebView (Kill on Play / low memory / app shutdown). */
     fun destroy() {
         idleJobs.values.forEach { it.cancel() }
         idleJobs.clear()
         views.values.toList().forEach(::destroyView)
+    }
+
+    /** Immediately frees all plugin WebViews and warm Rust JS workers so ExoPlayer gets full RAM. */
+    fun releaseForPlayback() {
+        scope.launch { runCatching { RustServiceBridge.callRpc("jsPluginRelease") } }
+        if (views.isEmpty()) return
+        Log.i(TAG, "Kill on Play: releasing ${views.size} WebView(s) for playback")
+        destroy()
     }
 
     private inner class HostBridge(private val view: PluginView) {
@@ -853,12 +997,12 @@ class JsPluginHost(
         /** Sandbox keys of helper instances; never collides with an installed plugin id. */
         const val DOOR_KEY_PREFIX = "door\u0000"
         const val CSP = "default-src 'none'; script-src 'self' 'unsafe-eval'; base-uri 'none'; form-action 'none'"
-        const val LOAD_MS = 15_000L
-        const val SEARCH_MS = 18_000L
-        const val EPISODES_MS = 25_000L
-        const val RESOLVE_MS = 65_000L
-        const val LIVE_MS = 45_000L
-        const val DOOR_MS = 50_000L
+        const val LOAD_MS = 12_000L
+        const val SEARCH_MS = 14_000L
+        const val EPISODES_MS = 18_000L
+        const val RESOLVE_MS = 32_000L
+        const val LIVE_MS = 40_000L
+        const val DOOR_MS = 35_000L
         const val CODE_TTL_MS = 30 * 60_000L
         const val MAX_PLUGIN_CODE_CHARS = 512 * 1024
         const val MAX_STORAGE_ENTRIES = 300
