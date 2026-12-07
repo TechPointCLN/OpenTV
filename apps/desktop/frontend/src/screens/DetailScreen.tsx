@@ -499,22 +499,24 @@ export const DetailScreen: React.FC<DetailScreenProps> = ({
             ))}
           </div>
 
-          {/* Sinopsis + Leer más */}
-          {item.synopsis && (
+          {/* Sinopsis + Más detalles */}
+          {(item.synopsis || item.director || (item.cast && item.cast.length > 0)) && (
             <div className="space-y-1 pt-1">
-              <div className="text-[11px] font-bold tracking-[0.14em] text-fg/45 light:text-muted uppercase">SINOPSIS</div>
-              <p className="line-clamp-2 text-[14.5px] leading-relaxed text-fg/82">
-                {item.synopsis}
-              </p>
-              {item.synopsis.length > 150 && (
-                <button
-                  type="button"
-                  onClick={() => setSynopsisOpen(true)}
-                  className="text-[13.5px] font-bold text-fg underline underline-offset-4 hover:text-fg/80 cursor-pointer"
-                >
-                  Leer más
-                </button>
+              {item.synopsis && (
+                <>
+                  <div className="text-[11px] font-bold tracking-[0.14em] text-fg/45 light:text-muted uppercase">SINOPSIS</div>
+                  <p className="line-clamp-2 text-[14.5px] leading-relaxed text-fg/82">
+                    {item.synopsis}
+                  </p>
+                </>
               )}
+              <button
+                type="button"
+                onClick={() => setSynopsisOpen(true)}
+                className="text-[13.5px] font-bold text-fg underline underline-offset-4 hover:text-fg/80 cursor-pointer"
+              >
+                Más detalles
+              </button>
             </div>
           )}
         </div>
@@ -846,27 +848,115 @@ export const DetailScreen: React.FC<DetailScreenProps> = ({
         </div>
       )}
 
-      {/* Full Synopsis Modal (`02-busqueda-menu-componentes.css:198`) */}
+      {/* Más detalles Modal: flat minimalist OpenTV sheet (pills only for score & categories) */}
       {synopsisOpen && (
         <div
           onClick={() => setSynopsisOpen(false)}
-          className="fixed inset-0 z-[110] flex items-center justify-center bg-black/80 p-6"
+          className="fixed inset-0 z-[110] flex items-center justify-center bg-black/75 p-5"
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="ot-fade-up max-w-2xl space-y-4 rounded-[24px] border border-fg/10 bg-surface p-7 shadow-2xl"
+            className="ot-fade-up ot-scroll flex max-h-[85vh] w-full max-w-[620px] flex-col overflow-hidden rounded-[22px] border border-fg/12 bg-surface shadow-2xl"
           >
-            <div className="flex items-center justify-between gap-4">
-              <h3 className="font-display text-[22px] font-bold text-fg">{item.title}</h3>
+            {/* Flat minimalist header */}
+            <div className="flex items-start justify-between gap-4 px-7 pt-7 pb-5">
+              <div className="min-w-0 space-y-2">
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <h3 className="font-display text-[23px] leading-tight font-extrabold tracking-[-0.02em] text-fg">
+                    {item.title}
+                  </h3>
+                  {item.score && !/^[\s—–-]*$/.test(item.score) && (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-fg/[0.12] px-2.5 py-0.5 text-[12px] font-bold text-fg">
+                      ★ {item.score}
+                    </span>
+                  )}
+                </div>
+
+                {item.originalTitle && item.originalTitle !== item.title && (
+                  <p className="text-[12.5px] text-fg/45 light:text-muted">{item.originalTitle}</p>
+                )}
+
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] font-medium text-fg/65">
+                  <span>
+                    {item.isAnime || item.type === 'anime' ? 'Anime' : item.type === 'series' ? 'Serie' : 'Película'}
+                  </span>
+                  {item.year && (
+                    <>
+                      <span className="text-fg/30">·</span>
+                      <span>{item.year}</span>
+                    </>
+                  )}
+                  {item.duration && (
+                    <>
+                      <span className="text-fg/30">·</span>
+                      <span>{formatDuration(item.duration)}</span>
+                    </>
+                  )}
+                  {detail.seasons.length > 0 && (
+                    <>
+                      <span className="text-fg/30">·</span>
+                      <span>
+                        {detail.seasons.length} {detail.seasons.length === 1 ? 'temporada' : 'temporadas'}
+                      </span>
+                    </>
+                  )}
+                </div>
+
+                {localizedGenres(item.genres).length > 0 && (
+                  <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                    {localizedGenres(item.genres).map((g) => (
+                      <span
+                        key={g}
+                        className="rounded-full bg-fg/[0.09] px-2.5 py-0.5 text-[11.5px] font-medium text-fg/80"
+                      >
+                        {g}
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+
               <button
                 type="button"
+                aria-label="Cerrar"
                 onClick={() => setSynopsisOpen(false)}
-                className="flex h-9 w-9 items-center justify-center rounded-full text-fg/65 hover:bg-fg/10 hover:text-fg cursor-pointer"
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-fg/60 transition hover:bg-fg/10 hover:text-fg cursor-pointer"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
-            <p className="text-[15px] leading-relaxed text-fg/85">{item.synopsis}</p>
+
+            <div className="mx-7 h-px bg-fg/10" />
+
+            {/* Scrollable body: minimalist typography, Dirección & Reparto ABOVE Sinopsis */}
+            <div className="ot-scroll space-y-5 overflow-y-auto px-7 py-5 pb-7">
+              {item.director && (
+                <div className="space-y-1">
+                  <div className="text-[10.5px] font-bold tracking-[0.14em] text-fg/45 light:text-muted uppercase">
+                    Dirección
+                  </div>
+                  <p className="text-[14.5px] font-medium text-fg/92">{item.director}</p>
+                </div>
+              )}
+
+              {item.cast && item.cast.length > 0 && (
+                <div className="space-y-1">
+                  <div className="text-[10.5px] font-bold tracking-[0.14em] text-fg/45 light:text-muted uppercase">
+                    Reparto
+                  </div>
+                  <p className="text-[14px] leading-relaxed text-fg/82">{item.cast.join(', ')}</p>
+                </div>
+              )}
+
+              {item.synopsis && (
+                <div className="space-y-1.5">
+                  <div className="text-[10.5px] font-bold tracking-[0.14em] text-fg/45 light:text-muted uppercase">
+                    Sinopsis
+                  </div>
+                  <p className="text-[14.5px] leading-[1.7] text-fg/85">{item.synopsis}</p>
+                </div>
+              )}
+            </div>
           </div>
         </div>
       )}

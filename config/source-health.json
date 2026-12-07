@@ -1,13 +1,13 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-06",
+  "updatedAt": "2026-12-07",
   "hints": {
-    "movie_recent": ["cuevana-pro", "pelispedia", "sololatino", "torrentio"],
-    "movie_classic": ["torrentio", "mediafusion", "cuevana-pro", "pelispedia"],
-    "series": ["serieskao", "cuevana-pro", "sololatino", "torrentio"],
-    "anime": ["animes", "animeflv", "torrentio"],
-    "kids": ["cuevana-pro", "pelispedia", "sololatino", "torrentio"]
+    "movie_recent": ["notorrent", "cuevana-pro", "framextv", "torrentio", "torrentsdb"],
+    "movie_classic": ["torrentio", "notorrent", "cuevana-pro", "torrentsdb", "peerflix"],
+    "series": ["notorrent", "serieskao", "cuevana-pro", "torrentio", "torrentsdb"],
+    "anime": ["animeav1", "torrentio", "notorrent", "torrentsdb", "serieskao"],
+    "kids": ["notorrent", "cuevana-pro", "framextv", "torrentio"]
   },
-  "degraded": [],
+  "degraded": ["animes", "pelispedia", "sololatino", "cinehd-plus", "cncverse"],
   "disabled": []
 }

@@ -26,6 +26,8 @@ const ALLOWED_METHODS: &[&str] = &[
     "skipSegments",
     "resolveShortCode",
     "pluginFetch",
+    "jsPluginCall",
+    "jsPluginRelease",
     "netguardCheck",
     "torrentStart",
     "torrentProbe",

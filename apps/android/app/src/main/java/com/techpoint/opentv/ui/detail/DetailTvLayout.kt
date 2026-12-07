@@ -428,8 +428,8 @@ private fun TvInfoBlock(item: MediaItem, seasonsCount: Int) {
     }
     if (synopsisOpen) {
         TvSynopsisDialog(
-            title = item.title,
-            synopsis = item.synopsis,
+            item = item,
+            seasonsCount = seasonsCount,
             onClose = { synopsisOpen = false },
         )
     }
@@ -540,9 +540,9 @@ private fun TvInfoBlock(item: MediaItem, seasonsCount: Int) {
                     }
                 },
             )
-            if (synopsisTruncated) {
+            if (synopsisTruncated || item.director.isNotBlank() || item.cast.isNotEmpty() || item.synopsis.isNotBlank()) {
                 TvReadMoreButton(
-                    text = "Leer más",
+                    text = "Más detalles",
                     modifier = Modifier.focusRequester(readMoreFocus),
                     onClick = {
                         synopsisWasOpen = true
@@ -587,12 +587,19 @@ private fun TvReadMoreButton(
     }
 }
 
-/** Full synopsis in a TV-friendly dialog (D-pad: OK on Cerrar or Back closes). */
+/** Full title details in a TV-friendly dialog: metadata, genres, credits & synopsis. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun TvSynopsisDialog(title: String, synopsis: String, onClose: () -> Unit) {
+private fun TvSynopsisDialog(item: MediaItem, seasonsCount: Int, onClose: () -> Unit) {
     val closeFocus = remember { FocusRequester() }
     // A dialog window needs a few more frames than an in-screen node before it can take focus.
     LaunchedEffect(Unit) { closeFocus.focusSoon(frames = 20) }
+    val hasScore = item.score.isNotBlank() && !Regex("""^[\s—–-]*$""").matches(item.score)
+    val kindLabel = when {
+        item.isAnime || item.type == "anime" -> "Anime"
+        item.isSeries -> "Serie"
+        else -> "Película"
+    }
     Dialog(
         onDismissRequest = onClose,
         properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = false),
@@ -602,32 +609,165 @@ private fun TvSynopsisDialog(title: String, synopsis: String, onClose: () -> Uni
             modifier = Modifier.fillMaxSize().background(Color(0xB3000000)),
         ) {
             Column(
-                verticalArrangement = Arrangement.spacedBy(14.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier
-                    .width(620.dp)
-                    .heightIn(max = 440.dp)
-                    .clip(RoundedCornerShape(16.dp))
+                    .width(680.dp)
+                    .heightIn(max = 500.dp)
+                    .clip(RoundedCornerShape(18.dp))
                     .background(OpenTvColors.Sheet)
-                    .border(1.dp, OpenTvColors.GlassBorderStrong, RoundedCornerShape(16.dp))
+                    .border(1.dp, OpenTvColors.GlassBorderStrong, RoundedCornerShape(18.dp))
                     .padding(22.dp),
             ) {
-                Text(
-                    text = title,
-                    fontSize = 22.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = OpenTvColors.Content,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = synopsis,
-                    fontSize = 14.sp,
-                    lineHeight = 21.sp,
-                    color = OpenTvColors.fg(0.86f),
+                // Header: title + monochrome white ★ pill + original title + metadata + genre chips
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Text(
+                            text = item.title,
+                            fontSize = 22.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            letterSpacing = (-0.4).sp,
+                            color = OpenTvColors.Content,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                        if (hasScore) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(TvPillShape)
+                                    .background(OpenTvColors.fg(0.13f))
+                                    .border(1.dp, OpenTvColors.GlassBorder, TvPillShape)
+                                    .padding(horizontal = 10.dp, vertical = 3.5.dp),
+                            ) {
+                                Text(
+                                    text = "★ ${item.score}",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = OpenTvColors.Content,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                    }
+                    if (item.originalTitle.isNotBlank() && item.originalTitle != item.title) {
+                        Text(
+                            text = "Título original: ${item.originalTitle}",
+                            fontSize = 12.sp,
+                            color = OpenTvColors.TextMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    val metaParts = buildList {
+                        add(kindLabel)
+                        if (item.year.isNotBlank() && item.year != "—") add(item.year)
+                        val dur = formatDurationEs(item.duration)
+                        if (dur.isNotBlank()) add(dur)
+                        if (seasonsCount > 0) add("$seasonsCount ${if (seasonsCount == 1) "temporada" else "temporadas"}")
+                    }
+                    val dialogGenres = remember(item.genres) {
+                        item.genres.map(::genreEs).filter { it.isNotBlank() }.distinct().take(5)
+                    }
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        if (metaParts.isNotEmpty()) {
+                            Text(
+                                text = metaParts.joinToString(" · "),
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = OpenTvColors.fg(0.72f),
+                                modifier = Modifier.align(Alignment.CenterVertically).padding(end = 4.dp),
+                            )
+                        }
+                        dialogGenres.forEach { g ->
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.CenterVertically)
+                                    .clip(TvPillShape)
+                                    .background(OpenTvColors.fg(0.09f))
+                                    .border(1.dp, OpenTvColors.fg(0.10f), TvPillShape)
+                                    .padding(horizontal = 9.dp, vertical = 3.dp),
+                            ) {
+                                Text(g, fontSize = 10.5.sp, fontWeight = FontWeight.Medium, color = OpenTvColors.fg(0.82f), maxLines = 1)
+                            }
+                        }
+                    }
+                }
+
+                Box(
                     modifier = Modifier
-                        .heightIn(max = 280.dp)
-                        .verticalScroll(rememberScrollState()),
+                        .fillMaxWidth()
+                        .height(1.dp)
+                        .background(OpenTvColors.fg(0.10f)),
                 )
+
+                // Scrollable body: minimalist typography, Dirección & Reparto ABOVE Sinopsis
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .heightIn(max = 310.dp)
+                        .verticalScroll(rememberScrollState()),
+                ) {
+                    if (item.director.isNotBlank()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text(
+                                text = "DIRECCIÓN",
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 1.3.sp,
+                                color = OpenTvColors.TextMuted,
+                            )
+                            Text(
+                                text = item.director,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = OpenTvColors.Content,
+                            )
+                        }
+                    }
+
+                    if (item.cast.isNotEmpty()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text(
+                                text = "REPARTO",
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 1.3.sp,
+                                color = OpenTvColors.TextMuted,
+                            )
+                            Text(
+                                text = item.cast.joinToString(", "),
+                                fontSize = 13.5.sp,
+                                lineHeight = 20.sp,
+                                color = OpenTvColors.fg(0.84f),
+                            )
+                        }
+                    }
+
+                    if (item.synopsis.isNotBlank()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                text = "SINOPSIS",
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 1.3.sp,
+                                color = OpenTvColors.TextMuted,
+                            )
+                            Text(
+                                text = item.synopsis,
+                                fontSize = 14.sp,
+                                lineHeight = 21.sp,
+                                color = OpenTvColors.fg(0.86f),
+                            )
+                        }
+                    }
+                }
                 TvActionButton(
                     onClick = onClose,
                     label = "Cerrar",

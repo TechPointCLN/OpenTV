@@ -787,32 +787,75 @@ private fun DetailInfoColumn(
             }
         }
 
-        // SINOPSIS uppercase header + text + "Leer más" (`ficha.jpg`)
-        if (item.synopsis.isNotBlank()) {
+        // "Más detalles": when expanded, show minimalist credits (original title, director, cast) ABOVE full synopsis
+        if (item.synopsis.isNotBlank() || item.director.isNotBlank() || item.cast.isNotEmpty()) {
             Spacer(Modifier.height(2.dp))
-            Text(
-                text = "SINOPSIS",
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 1.4.sp,
-                color = OpenTvColors.TextMuted,
-            )
-            Text(
-                text = item.synopsis,
-                style = MaterialTheme.typography.bodyMedium,
-                maxLines = if (expandSynopsis) 12 else 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (item.synopsis.length > 130) {
+            if (expandSynopsis) {
+                if (item.originalTitle.isNotBlank() && item.originalTitle != item.title) {
+                    Text(
+                        text = item.originalTitle,
+                        fontSize = 12.sp,
+                        color = OpenTvColors.TextMuted,
+                    )
+                }
+                if (item.director.isNotBlank()) {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = "DIRECCIÓN",
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 1.4.sp,
+                            color = OpenTvColors.TextMuted,
+                        )
+                        Text(
+                            text = item.director,
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = OpenTvColors.Content,
+                        )
+                    }
+                }
+                if (item.cast.isNotEmpty()) {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = "REPARTO",
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 1.4.sp,
+                            color = OpenTvColors.TextMuted,
+                        )
+                        Text(
+                            text = item.cast.joinToString(", "),
+                            fontSize = 13.5.sp,
+                            lineHeight = 19.sp,
+                            color = OpenTvColors.fg(0.84f),
+                        )
+                    }
+                }
+            }
+            if (item.synopsis.isNotBlank()) {
                 Text(
-                    text = if (expandSynopsis) "Leer menos" else "Leer más",
-                    color = OpenTvColors.Content,
-                    fontSize = 13.sp,
+                    text = "SINOPSIS",
+                    fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
-                    textDecoration = TextDecoration.Underline,
-                    modifier = Modifier.clickable(onClick = onToggleSynopsis),
+                    letterSpacing = 1.4.sp,
+                    color = OpenTvColors.TextMuted,
+                )
+                Text(
+                    text = item.synopsis,
+                    style = MaterialTheme.typography.bodyMedium,
+                    maxLines = if (expandSynopsis) 16 else 2,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
+            Text(
+                text = if (expandSynopsis) "Menos detalles" else "Más detalles",
+                color = OpenTvColors.Content,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold,
+                textDecoration = TextDecoration.Underline,
+                modifier = Modifier.clickable(onClick = onToggleSynopsis),
+            )
         }
     }
 }

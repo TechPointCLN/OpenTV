@@ -2,6 +2,15 @@
   "version": 1,
   "sources": [
     {
+      "id": "notorrent",
+      "name": "NoTorrent",
+      "url": "https://addon.notorrent2.workers.dev/manifest.json",
+      "description": "Películas y series en español desde los catálogos de Netflix, Disney+, Max, Prime Video, Apple TV+ y más",
+      "category": "directas",
+      "kind": "stremio",
+      "recommendedRank": 1
+    },
+    {
       "id": "torrentio",
       "name": "Torrentio",
       "url": "https://torrentio.strem.fun/manifest.json",
@@ -9,7 +18,7 @@
       "category": "torrents",
       "kind": "stremio",
       "logo": "https://torrentio.strem.fun/images/logo_v1.png",
-      "recommendedRank": 1
+      "recommendedRank": 2
     },
     {
       "id": "cuevana_pro",
@@ -19,16 +28,6 @@
       "category": "directas",
       "kind": "kino-js",
       "logo": "https://raw.githubusercontent.com/xuper-plugin/kino-plugin-cuevanapro/HEAD/icon.png",
-      "recommendedRank": 2
-    },
-    {
-      "id": "pelispedia",
-      "name": "Pelispedia",
-      "url": "https://raw.githubusercontent.com/xuper-plugin/kino-plugin-pelispedia/HEAD/kino-plugin.json",
-      "description": "Películas y series en español latino, castellano y subtitulado sin torrents",
-      "category": "directas",
-      "kind": "kino-js",
-      "logo": "https://raw.githubusercontent.com/xuper-plugin/kino-plugin-pelispedia/HEAD/icon.png",
       "recommendedRank": 3
     },
     {
@@ -38,26 +37,18 @@
       "description": "Catálogo completo de FrameXTV en español latino, subtitulado y castellano",
       "category": "directas",
       "kind": "kino-js",
-      "logo": "https://raw.githubusercontent.com/syberia1/frametv/HEAD/icon.png"
-    },
-    {
-      "id": "cinehd_plus",
-      "name": "CineHD Plus",
-      "url": "https://raw.githubusercontent.com/xuper-plugin/kino-plugin-cinehdplus/HEAD/kino-plugin.json",
-      "description": "Estrenos y series en HD en español latino y castellano",
-      "category": "directas",
-      "kind": "kino-js",
-      "logo": "https://raw.githubusercontent.com/xuper-plugin/kino-plugin-cinehdplus/HEAD/icon.png"
-    },
-    {
-      "id": "sololatino",
-      "name": "SoloLatino",
-      "url": "https://raw.githubusercontent.com/xuper-plugin/kino-plugin-sololatino/HEAD/kino-plugin.json",
-      "description": "Películas, series, anime y doramas en latino desde SoloLatino",
-      "category": "directas",
-      "kind": "kino-js",
-      "logo": "https://raw.githubusercontent.com/xuper-plugin/kino-plugin-sololatino/HEAD/icon.png",
+      "logo": "https://raw.githubusercontent.com/syberia1/frametv/HEAD/icon.png",
       "recommendedRank": 4
+    },
+    {
+      "id": "torrentsdb",
+      "name": "TorrentsDB",
+      "url": "https://torrentsdb.com/manifest.json",
+      "description": "Fuentes torrent sin debrid, con proveedores y estrenos en varios idiomas",
+      "category": "torrents",
+      "kind": "stremio",
+      "logo": "https://torrentsdb.com/icon.svg",
+      "recommendedRank": 5
     },
     {
       "id": "serieskao",
@@ -66,8 +57,7 @@
       "description": "Series, anime, doramas y películas en español desde SeriesKao",
       "category": "directas",
       "kind": "kino-js",
-      "logo": "https://raw.githubusercontent.com/xuper-plugin/kino-plugin-serieskao/HEAD/icon.png",
-      "recommendedRank": 5
+      "logo": "https://raw.githubusercontent.com/xuper-plugin/kino-plugin-serieskao/HEAD/icon.png"
     },
     {
       "id": "pelispanda",
@@ -79,13 +69,13 @@
       "logo": "https://raw.githubusercontent.com/baskettv23/Pelispanda/HEAD/icon.png"
     },
     {
-      "id": "animes_es",
-      "name": "AnimES",
-      "url": "https://pigamer37.alwaysdata.net/manifest.json",
-      "description": "Anime en español latino y subtitulado con enlaces directos desde AnimES",
+      "id": "animeav1",
+      "name": "AnimeAV1",
+      "url": "https://raw.githubusercontent.com/LifReizei/K-Av1/HEAD/kino-plugin.json",
+      "description": "Anime en español latino y subtitulado en HD por enlace directo HLS",
       "category": "directas",
-      "kind": "stremio",
-      "logo": "https://raw.githubusercontent.com/xuper-plugin/kino-plugin-animes-es/HEAD/icon.png"
+      "kind": "kino-js",
+      "logo": "https://raw.githubusercontent.com/LifReizei/K-Av1/HEAD/icon.png"
     },
     {
       "id": "area_documental",
@@ -105,32 +95,6 @@
       "kind": "stremio"
     },
     {
-      "id": "cncverse",
-      "name": "CNCVerse",
-      "url": "https://cncverse.dpdns.org/manifest.json",
-      "description": "Catálogos y fuentes de películas y series por enlace directo HTTP",
-      "category": "directas",
-      "kind": "stremio",
-      "logo": "https://raw.githubusercontent.com/NivinCNC/CNCVerse-Bridge/refs/heads/main/logo.png"
-    },
-    {
-      "id": "notorrent",
-      "name": "NoTorrent",
-      "url": "https://addon.notorrent2.workers.dev/manifest.json",
-      "description": "Películas y series en español desde los catálogos de Netflix, Disney+, Max, Prime Video, Apple TV+ y más",
-      "category": "directas",
-      "kind": "stremio"
-    },
-    {
-      "id": "torrentsdb",
-      "name": "TorrentsDB",
-      "url": "https://torrentsdb.com/manifest.json",
-      "description": "Fuentes torrent sin debrid, con proveedores y estrenos en varios idiomas",
-      "category": "torrents",
-      "kind": "stremio",
-      "logo": "https://torrentsdb.com/icon.svg"
-    },
-    {
       "id": "peerflix_es",
       "name": "Peerflix ES",
       "url": "https://addon.peerflix.mov/language=es,en/manifest.json",
@@ -147,24 +111,6 @@
       "category": "torrents",
       "kind": "stremio",
       "logo": "https://torrentclaw.com/icon-512.png"
-    },
-    {
-      "id": "streaming_catalogs",
-      "name": "Streaming Catalogs",
-      "url": "https://7a82163c306e-stremio-netflix-catalog-addon.baby-beamup.club/manifest.json",
-      "description": "Tendencias de Netflix, Max, Disney+, Prime Video y Apple TV+",
-      "category": "catalogos",
-      "kind": "stremio",
-      "logo": "https://play-lh.googleusercontent.com/TBRwjS_qfJCSj1m7zZB93FnpJM5fSpMA_wUlFDLxWAb45T9RmwBvQd5cWR5viJJOhkI"
-    },
-    {
-      "id": "imdb_catalogs",
-      "name": "IMDb Catalogs",
-      "url": "https://1fe84bc728af-imdb-catalogs.baby-beamup.club/manifest.json",
-      "description": "Listas populares y mejor valoradas de películas y series de IMDb",
-      "category": "catalogos",
-      "kind": "stremio",
-      "logo": "https://londonfeministfilmfestival.files.wordpress.com/2017/05/imdb-logo.png"
     },
     {
       "id": "subtitles_website",

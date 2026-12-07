@@ -194,23 +194,18 @@ export const PRESET_M3U_LISTS: M3uPlaylist[] = [
 ];
 
 export const COMMUNITY_PLUGINS: CommunityPlugin[] = [
-  { id: 'torrentio', name: 'Torrentio', url: 'https://torrentio.strem.fun/manifest.json', description: 'El catálogo torrent más amplio con audio latino, castellano, 4K HDR y Dolby', category: 'torrents', kind: 'stremio', logo: 'https://torrentio.strem.fun/images/logo_v1.png', recommendedRank: 1 },
-  { id: 'cuevana_pro', name: 'Cuevana Pro', url: 'https://raw.githubusercontent.com/xuper-plugin/kino-plugin-cuevanapro/HEAD/kino-plugin.json', description: 'Catálogo amplio de películas y series en español latino y subtitulado', category: 'directas', kind: 'kino-js', logo: 'https://raw.githubusercontent.com/xuper-plugin/kino-plugin-cuevanapro/HEAD/icon.png', recommendedRank: 2 },
-  { id: 'pelispedia', name: 'Pelispedia', url: 'https://raw.githubusercontent.com/xuper-plugin/kino-plugin-pelispedia/HEAD/kino-plugin.json', description: 'Películas y series en español latino, castellano y subtitulado sin torrents', category: 'directas', kind: 'kino-js', logo: 'https://raw.githubusercontent.com/xuper-plugin/kino-plugin-pelispedia/HEAD/icon.png', recommendedRank: 3 },
-  { id: 'framextv_plus', name: 'FrameXTV +', url: 'https://raw.githubusercontent.com/syberia1/frametv/HEAD/kino-plugin.json', description: 'Catálogo completo de FrameXTV en español latino, subtitulado y castellano', category: 'directas', kind: 'kino-js', logo: 'https://raw.githubusercontent.com/syberia1/frametv/HEAD/icon.png' },
-  { id: 'cinehd_plus', name: 'CineHD Plus', url: 'https://raw.githubusercontent.com/xuper-plugin/kino-plugin-cinehdplus/HEAD/kino-plugin.json', description: 'Estrenos y series en HD en español latino y castellano', category: 'directas', kind: 'kino-js', logo: 'https://raw.githubusercontent.com/xuper-plugin/kino-plugin-cinehdplus/HEAD/icon.png' },
-  { id: 'sololatino', name: 'SoloLatino', url: 'https://raw.githubusercontent.com/xuper-plugin/kino-plugin-sololatino/HEAD/kino-plugin.json', description: 'Películas, series, anime y doramas en latino desde SoloLatino', category: 'directas', kind: 'kino-js', logo: 'https://raw.githubusercontent.com/xuper-plugin/kino-plugin-sololatino/HEAD/icon.png', recommendedRank: 4 },
-  { id: 'serieskao', name: 'SeriesKao', url: 'https://raw.githubusercontent.com/xuper-plugin/kino-plugin-serieskao/HEAD/kino-plugin.json', description: 'Series, anime, doramas y películas en español desde SeriesKao', category: 'directas', kind: 'kino-js', logo: 'https://raw.githubusercontent.com/xuper-plugin/kino-plugin-serieskao/HEAD/icon.png', recommendedRank: 5 },
+  { id: 'notorrent', name: 'NoTorrent', url: 'https://addon.notorrent2.workers.dev/manifest.json', description: 'Películas y series en español desde los catálogos de Netflix, Disney+, Max, Prime Video, Apple TV+ y más', category: 'directas', kind: 'stremio', recommendedRank: 1 },
+  { id: 'torrentio', name: 'Torrentio', url: 'https://torrentio.strem.fun/manifest.json', description: 'El catálogo torrent más amplio con audio latino, castellano, 4K HDR y Dolby', category: 'torrents', kind: 'stremio', logo: 'https://torrentio.strem.fun/images/logo_v1.png', recommendedRank: 2 },
+  { id: 'cuevana_pro', name: 'Cuevana Pro', url: 'https://raw.githubusercontent.com/xuper-plugin/kino-plugin-cuevanapro/HEAD/kino-plugin.json', description: 'Catálogo amplio de películas y series en español latino y subtitulado', category: 'directas', kind: 'kino-js', logo: 'https://raw.githubusercontent.com/xuper-plugin/kino-plugin-cuevanapro/HEAD/icon.png', recommendedRank: 3 },
+  { id: 'framextv_plus', name: 'FrameXTV +', url: 'https://raw.githubusercontent.com/syberia1/frametv/HEAD/kino-plugin.json', description: 'Catálogo completo de FrameXTV en español latino, subtitulado y castellano', category: 'directas', kind: 'kino-js', logo: 'https://raw.githubusercontent.com/syberia1/frametv/HEAD/icon.png', recommendedRank: 4 },
+  { id: 'torrentsdb', name: 'TorrentsDB', url: 'https://torrentsdb.com/manifest.json', description: 'Fuentes torrent sin debrid, con proveedores y estrenos en varios idiomas', category: 'torrents', kind: 'stremio', logo: 'https://torrentsdb.com/icon.svg', recommendedRank: 5 },
+  { id: 'serieskao', name: 'SeriesKao', url: 'https://raw.githubusercontent.com/xuper-plugin/kino-plugin-serieskao/HEAD/kino-plugin.json', description: 'Series, anime, doramas y películas en español desde SeriesKao', category: 'directas', kind: 'kino-js', logo: 'https://raw.githubusercontent.com/xuper-plugin/kino-plugin-serieskao/HEAD/icon.png' },
   { id: 'pelispanda', name: 'Pelispanda', url: 'https://raw.githubusercontent.com/baskettv23/Pelispanda/HEAD/kino-plugin.json', description: 'Películas, series y anime HD de Pelispanda en latino y castellano', category: 'directas', kind: 'kino-js', logo: 'https://raw.githubusercontent.com/baskettv23/Pelispanda/HEAD/icon.png' },
-  { id: 'animes_es', name: 'AnimES', url: 'https://pigamer37.alwaysdata.net/manifest.json', description: 'Anime en español latino y subtitulado con enlaces directos desde AnimES', category: 'directas', kind: 'stremio', logo: 'https://raw.githubusercontent.com/xuper-plugin/kino-plugin-animes-es/HEAD/icon.png' },
+  { id: 'animeav1', name: 'AnimeAV1', url: 'https://raw.githubusercontent.com/LifReizei/K-Av1/HEAD/kino-plugin.json', description: 'Anime en español latino y subtitulado en HD por enlace directo HLS', category: 'directas', kind: 'kino-js', logo: 'https://raw.githubusercontent.com/LifReizei/K-Av1/HEAD/icon.png' },
   { id: 'area_documental', name: 'Área Documental', url: 'https://raw.githubusercontent.com/xuper-plugin/kino-plugin-areadocumental/HEAD/kino-plugin.json', description: 'Más de 2.000 documentales en español con capítulos y subtítulos', category: 'documentales', kind: 'kino-js', logo: 'https://raw.githubusercontent.com/xuper-plugin/kino-plugin-areadocumental/HEAD/icon.png' },
   { id: 'deepflix', name: 'DeepFlix', url: 'https://mg.homelabx.qzz.io/manifest.json', description: 'Fuente latina; actualmente no devuelve enlaces verificados', category: 'directas', kind: 'stremio' },
-  { id: 'notorrent', name: 'NoTorrent', url: 'https://addon.notorrent2.workers.dev/manifest.json', description: 'Películas y series en español desde los catálogos de Netflix, Disney+, Max, Prime Video, Apple TV+ y más', category: 'directas', kind: 'stremio' },
-  { id: 'torrentsdb', name: 'TorrentsDB', url: 'https://torrentsdb.com/manifest.json', description: 'Fuentes torrent sin debrid, con proveedores y estrenos en varios idiomas', category: 'torrents', kind: 'stremio', logo: 'https://torrentsdb.com/icon.svg' },
   { id: 'peerflix_es', name: 'Peerflix ES', url: 'https://addon.peerflix.mov/language=es,en/manifest.json', description: 'Películas y series con audio en español latino y castellano primero', category: 'torrents', kind: 'stremio', logo: 'https://peerflix.mov/static/logo.png' },
   { id: 'torrentclaw', name: 'TorrentClaw', url: 'https://torrentclaw.com/api/stremio/manifest.json', description: 'Más de 30 fuentes de películas y series con audio en español e inglés', category: 'torrents', kind: 'stremio', logo: 'https://torrentclaw.com/icon-512.png' },
-  { id: 'streaming_catalogs', name: 'Streaming Catalogs', url: 'https://7a82163c306e-stremio-netflix-catalog-addon.baby-beamup.club/manifest.json', description: 'Tendencias de Netflix, Max, Disney+, Prime Video y Apple TV+', category: 'catalogos', kind: 'stremio', logo: 'https://play-lh.googleusercontent.com/TBRwjS_qfJCSj1m7zZB93FnpJM5fSpMA_wUlFDLxWAb45T9RmwBvQd5cWR5viJJOhkI' },
-  { id: 'imdb_catalogs', name: 'IMDb Catalogs', url: 'https://1fe84bc728af-imdb-catalogs.baby-beamup.club/manifest.json', description: 'Listas populares y mejor valoradas de películas y series de IMDb', category: 'catalogos', kind: 'stremio', logo: 'https://londonfeministfilmfestival.files.wordpress.com/2017/05/imdb-logo.png' },
   { id: 'subtitles_website', name: 'Subtitles Website', url: 'https://subtitles.website/stremio/manifest.json', description: 'Más de 630.000 subtítulos en español y otros idiomas', category: 'subtitulos', kind: 'stremio' },
   ...PRESET_M3U_LISTS.map((m): CommunityPlugin => ({
     id: `m3u_${m.id}`,
@@ -292,7 +287,11 @@ export function parseCommunityCatalog(raw: unknown): CommunityPlugin[] {
 }
 
 /** Synchronous catalog for instant first paint: memory/localStorage cache, else bundled fallback. */
+const VITE_ENV = (import.meta as unknown as { env?: { DEV?: boolean; MODE?: string } }).env;
+const IS_LOCAL_DEV = Boolean(VITE_ENV?.DEV && VITE_ENV?.MODE !== 'test');
+
 export function getCachedCommunityCatalog(): CommunityPlugin[] {
+  if (IS_LOCAL_DEV) return COMMUNITY_PLUGINS;
   if (memoryCommunity) return memoryCommunity.list;
   try {
     const saved = localStorage.getItem(COMMUNITY_CACHE_KEY);
@@ -312,6 +311,7 @@ export function getCachedCommunityCatalog(): CommunityPlugin[] {
 
 /** Fetches the live community catalog from GitHub (15 min TTL), falling back to cache/bundled list. */
 export async function loadCommunityCatalog(force = false): Promise<CommunityPlugin[]> {
+  if (IS_LOCAL_DEV) return COMMUNITY_PLUGINS;
   const cached = getCachedCommunityCatalog();
   if (!force && memoryCommunity && Date.now() - memoryCommunity.at < COMMUNITY_CACHE_TTL_MS) {
     return memoryCommunity.list;

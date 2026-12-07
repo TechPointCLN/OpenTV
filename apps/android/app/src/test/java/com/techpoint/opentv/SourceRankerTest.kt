@@ -117,7 +117,7 @@ class SourceRankerTest {
     @Test
     fun `resolves official community logos without unsupported svg`() {
         assertTrue(PluginCatalogs.knownLogoFor("https://torrentio.strem.fun/manifest.json").startsWith("https://"))
-        assertTrue(PluginCatalogs.knownLogoFor("https://raw.githubusercontent.com/xuper-plugin/kino-plugin-cinehdplus/HEAD/kino-plugin.json").endsWith("icon.png"))
+        assertTrue(PluginCatalogs.knownLogoFor("https://raw.githubusercontent.com/xuper-plugin/kino-plugin-cuevanapro/HEAD/kino-plugin.json").endsWith("icon.png"))
         assertTrue(PluginCatalogs.CommunityCatalog.none { it.logo.endsWith(".svg", ignoreCase = true) })
     }
 

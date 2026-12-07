@@ -773,7 +773,7 @@ export class IsolatedJsPluginRunner {
       key,
       code,
       fn: '__load_only',
-      setup: { storage: this.storageFor(key), config: configDefaults(manifest), appVersion: '3.0.0' },
+      setup: { manifest, storage: this.storageFor(key), config: configDefaults(manifest), appVersion: '3.0.1' },
       jar: this.jarFor(key),
       allowLan,
       timeoutMs: TIMEOUTS.load,
@@ -802,7 +802,7 @@ export class IsolatedJsPluginRunner {
       code: src.code,
       fn,
       args,
-      setup: { storage: this.storageFor(key), config: configDefaults(src.manifest), appVersion: '3.0.0' },
+      setup: { manifest: src.manifest, storage: this.storageFor(key), config: configDefaults(src.manifest), appVersion: '3.0.1' },
       jar: this.jarFor(key),
       allowLan: src.allowLan,
       timeoutMs,
@@ -834,7 +834,15 @@ export class IsolatedJsPluginRunner {
       try {
         return await this.streamsFromPluginWithEngine(plugin, item, episode, true);
       } catch (e) {
-        if (e instanceof PluginCallError && e.code === 'needs_webview') {
+        if (
+          e instanceof PluginCallError &&
+          (e.code === 'needs_webview' ||
+            e.code === 'boot_error' ||
+            e.code === 'load_error' ||
+            e.code === 'call_error' ||
+            e.code === 'no_reply' ||
+            e.code === 'runtime_error')
+        ) {
           this.quickJsFallback.add(plugin.id);
           return this.streamsFromPluginWithEngine(plugin, item, episode, false);
         }

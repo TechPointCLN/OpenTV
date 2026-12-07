@@ -173,9 +173,9 @@ class JsPluginHost(
                             try {
                                 querySinglePlugin(plugin, item, season, episode, useQuickJs = true)
                             } catch (e: CallError) {
-                                if (e.code == "needs_webview") {
+                                if (e.code in FALLBACK_CODES) {
                                     quickJsFallback.add(plugin.id)
-                                    Log.i(TAG, "${plugin.name}: requiere WebView (${e.message}), usando fallback")
+                                    Log.i(TAG, "${plugin.name}: requiere WebView (${e.code}: ${e.message}), usando fallback")
                                     querySlots.withPermit { withView(plugin.id) { querySinglePlugin(plugin, item, season, episode, useQuickJs = false) } }
                                 } else {
                                     throw e
@@ -556,9 +556,10 @@ class JsPluginHost(
                 put("code", code)
                 put("fn", "__load_only")
                 put("setup", buildJsonObject {
+                    put("manifest", manifest)
                     put("storage", storageFor(key))
                     put("config", configDefaults(manifest))
-                    put("appVersion", "3.0.0")
+                    put("appVersion", "3.0.1")
                 })
                 put("jar", jarJson(key))
                 put("allowLan", allowLan)
@@ -588,9 +589,10 @@ class JsPluginHost(
                 put("fn", fn)
                 put("args", JsonArray(listOf(arg)))
                 put("setup", buildJsonObject {
+                    put("manifest", manifest)
                     put("storage", storageFor(key))
                     put("config", configDefaults(manifest))
-                    put("appVersion", "3.0.0")
+                    put("appVersion", "3.0.1")
                 })
                 put("jar", jarJson(key))
                 put("allowLan", allowLan)
@@ -994,6 +996,7 @@ class JsPluginHost(
 
     private companion object {
         const val TAG = "OpenTV-JsPlugins"
+        val FALLBACK_CODES = setOf("needs_webview", "boot_error", "load_error", "call_error", "no_reply", "runtime_error")
         /** Sandbox keys of helper instances; never collides with an installed plugin id. */
         const val DOOR_KEY_PREFIX = "door\u0000"
         const val CSP = "default-src 'none'; script-src 'self' 'unsafe-eval'; base-uri 'none'; form-action 'none'"
