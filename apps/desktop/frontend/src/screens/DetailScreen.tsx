@@ -964,7 +964,10 @@ export const DetailScreen: React.FC<DetailScreenProps> = ({
       {pickerOpen && (
         <SourcePickerModal
           title={pickerEp ? `${item.title} · T${pickerEp.season}E${pickerEp.number}` : item.title}
-          sources={sources}
+          sources={sources.filter((s) => {
+            const activeIds = new Set(plugins.filter((p) => !p.disabled).map((p) => p.id));
+            return !s.addonId || activeIds.has(s.addonId);
+          })}
           loading={loadingSources}
           isEpisode={pickerEp !== null}
           providers={activeProviders}

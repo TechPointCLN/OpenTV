@@ -12,6 +12,8 @@ export interface TitleQuery {
   originalTitle?: string;
   year?: number;
   kind: 'movie' | 'series';
+  isAnime?: boolean;
+  season?: number;
 }
 
 export function asRecord(v: unknown): Record<string, unknown> {
@@ -131,18 +133,39 @@ export interface RankedHit {
   title: string;
   /** The hit has no year and a different title: confirm with `details()` first. */
   verify: boolean;
+  /** Anime sites often split seasons into separate entries ("Show Season 2") with episodes 1..N. */
+  seasonMatched?: boolean;
+}
+
+/** True when `originalTitle` is non-Latin (e.g. Japanese Kanji "進撃の巨人"), so romanized hits cannot match by string. */
+export function hasNonLatinOriginal(q: TitleQuery): boolean {
+  return Boolean(q.originalTitle && q.originalTitle.trim() && !normTitle(q.originalTitle));
+}
+
+function matchesRequestedSeason(title: string, season: number): boolean {
+  if (season < 2) return false;
+  const n = normTitle(title);
+  if (!n) return false;
+  const s = String(season);
+  const re = new RegExp(`\\b(?:season\\s*${s}|${s}(?:nd|rd|th)\\s*season|temporada\\s*${s}|s${s})\\b`);
+  if (re.test(n)) return true;
+  if (season >= 4 && /\bfinal season\b/.test(n)) return true;
+  return false;
 }
 
 /**
  * Picks the plugin search hits that really are the opened title.
  * Spanish sites list "El origen" for "Inception", so a hit with a different
  * title is still accepted when it is the site's first answer, of the same
- * kind and of the same year. Anything else needs a close title match, so the
- * app never plays a different film.
+ * kind and of the same year. For anime with non-Latin original titles (e.g.
+ * "Ataque a los titanes" / "進撃の巨人" -> "Shingeki no Kyojin"), also matches
+ * split season entries and trusts the site's #1 result when no year is given.
  */
 export function pickSearchHits(hitsRaw: Array<Record<string, unknown>>, q: TitleQuery, max = 2): RankedHit[] {
   const names = [q.title, q.originalTitle || ''].filter(Boolean);
   const normNames = names.map(normTitle).filter(Boolean);
+  const animeRomanized = Boolean(q.isAnime || hasNonLatinOriginal(q));
+  const reqSeason = q.season || 0;
   const ranked: RankedHit[] = [];
   let exactFound = false;
   hitsRaw.forEach((hit, index) => {
@@ -151,31 +174,41 @@ export function pickSearchHits(hitsRaw: Array<Record<string, unknown>>, q: Title
     const kind = hitKind(hit);
     if (kind && kind !== q.kind) return;
     const title = hitTitle(hit);
-    const sim =Math.max(0, ...names.map((n) => titleSimilarity(n, title)));
+    const sim = Math.max(0, ...names.map((n) => titleSimilarity(n, title)));
     const year = hitYear(hit);
     const yearKnown = Boolean(year && q.year);
     const yearDiff = yearKnown ? Math.abs(year - (q.year || 0)) : 0;
+    const seasonMatched = animeRomanized && reqSeason > 1 && matchesRequestedSeason(title, reqSeason);
     // Movies must match ±1. Series years drift a little (first air date vs. season), but a
     // same-named show years apart is a remake ("La oficina" 2015 MX vs "The Office" 2005 US).
-    if (yearKnown && yearDiff > (q.kind === 'movie' ? 1 : 2)) return;
+    // Split anime seasons air years after Season 1, so skip the first-air year check for seasonMatched hits.
+    if (!seasonMatched && yearKnown && yearDiff > (q.kind === 'movie' ? 1 : 2)) return;
     const sameYear = yearKnown && yearDiff === 0;
     // "Los juegos del hambre: En llamas" contains "Los juegos del hambre": when one title extends
     // the other it is usually another film of the saga, so it only counts with the exact same year.
     const nh = normTitle(title);
-    const extendsQuery = sim < 1 && normNames.some((n) => isLongerTitleOf(nh, n) || isLongerTitleOf(n, nh));
+    const extendsQuery = !seasonMatched && sim < 1 && normNames.some((n) => isLongerTitleOf(nh, n) || isLongerTitleOf(n, nh));
     if (extendsQuery && !sameYear) return;
-    if (sim === 1) exactFound = true;
-    const accepted = sim >= 0.6 || (index === 0 && sameYear) || (index < 3 && sameYear && sim >= 0.34);
-    // Cards without a year (e.g. Cuevana) and a translated title: the site's
-    // first answer is kept, but only after its detail page confirms the year.
-    const verify = !accepted && !year && Boolean(q.year) && index === 0;
+    if (sim === 1 && !seasonMatched) exactFound = true;
+    const accepted = seasonMatched || sim >= 0.6 || (index === 0 && sameYear) || (index < 3 && sameYear && sim >= 0.34);
+    // Cards without a year (e.g. Cuevana, AnimeAV1) and a translated/romanized title:
+    // the site's first answer is kept, verified against details/episodes when a year is available.
+    const verify = !accepted && !year && (Boolean(q.year) || animeRomanized) && index === 0;
     if (!accepted && !verify) return;
-    const score = verify ? 0.2 : sim + (sameYear ? 0.3 : yearKnown && yearDiff <= 1 ? 0.1 : 0) - index * 0.02;
-    ranked.push({ ref, score, title, verify });
+    const score = seasonMatched
+      ? 0.92 - index * 0.02
+      : verify
+        ? 0.2
+        : sim + (sameYear ? 0.3 : yearKnown && yearDiff <= 1 ? 0.1 : 0) - index * 0.02;
+    ranked.push({ ref, score, title, verify, seasonMatched });
   });
   // Streams of every kept hit are merged, so once the site lists the exact title, other
-  // similar titles (another film of the saga) are dropped.
-  const kept = exactFound ? ranked.filter((h) => !h.verify && names.some((n) => titleSimilarity(n, h.title) === 1)) : ranked;
+  // similar titles (another film of the saga) are dropped — unless a split anime season matched.
+  const hasSeasonMatch = ranked.some((h) => h.seasonMatched);
+  const kept =
+    exactFound && !hasSeasonMatch
+      ? ranked.filter((h) => !h.verify && names.some((n) => titleSimilarity(n, h.title) === 1))
+      : ranked;
   return kept.sort((a, b) => b.score - a.score).slice(0, max);
 }
 
@@ -189,6 +222,17 @@ export function confirmsYear(meta: unknown, q: TitleQuery): boolean {
   const year = parseInt(String(asRecord(meta).year ?? '').slice(0, 4), 10) || 0;
   if (!year || !q.year) return false;
   return Math.abs(year - q.year) <= (q.kind === 'series' ? 1 : 0);
+}
+
+/**
+ * Same as `confirmsYear`, but when an anime plugin (or a title with a non-Latin original title
+ * like "進撃の巨人") omits `year` from `details()`/`episodes()`, trusts the site's #1 result
+ * instead of discarding romanized matches like "Shingeki no Kyojin".
+ */
+export function confirmsOrAllowsRomanized(meta: unknown, q: TitleQuery): boolean {
+  const year = parseInt(String(asRecord(meta).year ?? '').slice(0, 4), 10) || 0;
+  if (year > 0) return confirmsYear(meta, q);
+  return Boolean(q.isAnime || hasNonLatinOriginal(q));
 }
 
 /** Finds the episode ref; never falls back to another episode. */

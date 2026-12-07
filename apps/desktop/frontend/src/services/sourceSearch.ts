@@ -415,6 +415,12 @@ function usable(search: SourceSearch | undefined, now: number): search is Source
   return now - search.finishedAt < ttl;
 }
 
+/** Cancels and drops all cached searches (called when the user disables, removes, or adds a source). */
+export function clearSourceSearchCache(): void {
+  for (const s of registry.values()) s.cancel();
+  registry.clear();
+}
+
 /** The running (or recently finished, non-empty) search for this title, if any. */
 export function peekSourceSearch(item: MediaItem, episode: Episode | null, plugins?: InstalledPlugin[]): SourceSearch | null {
   const found = registry.get(sourceSearchKey(item, episode, plugins));

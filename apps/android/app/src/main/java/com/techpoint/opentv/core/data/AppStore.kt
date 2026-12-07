@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.AtomicFile
 import com.techpoint.opentv.BuildConfig
 import com.techpoint.opentv.core.addons.PluginCatalogs
+import com.techpoint.opentv.core.ranking.SourceIntelligence
 import com.techpoint.opentv.core.model.AppearancePrefs
 import com.techpoint.opentv.core.model.InstalledPlugin
 import com.techpoint.opentv.core.model.LiveChannel
@@ -319,7 +320,7 @@ class AppStore(context: Context) {
             plugins = s.plugins.map {
                 if (PluginCatalogs.stremioBaseFromUrl(it.url) == base) it.copy(disabled = disabled) else it
             },
-        )
+        ).also { SourceIntelligence.clearSourceCache() }
     }
 
     /**
@@ -349,6 +350,7 @@ class AppStore(context: Context) {
     fun removePlugin(url: String) = mutate { s ->
         if (PluginCatalogs.isBuiltinUrl(url)) return@mutate s
         val base = PluginCatalogs.stremioBaseFromUrl(url)
+        SourceIntelligence.clearSourceCache()
         s.copy(plugins = s.plugins.filterNot { PluginCatalogs.stremioBaseFromUrl(it.url) == base })
     }
 

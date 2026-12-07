@@ -316,7 +316,14 @@ class JsPluginHost(
         val kind = if (item.isSeries) "series" else "movie"
         val year = item.year.take(4).toIntOrNull() ?: 0
         val original = item.originalTitle.takeIf { it.isNotBlank() && it != item.title }.orEmpty()
-        val query = JsPluginMatch.TitleQuery(item.title, original, year, kind)
+        val query = JsPluginMatch.TitleQuery(
+            title = item.title,
+            originalTitle = original,
+            year = year,
+            kind = kind,
+            isAnime = item.isAnime || item.type == "anime",
+            season = season,
+        )
         val searchArg = buildJsonObject {
             put("q", item.title)
             put("query", item.title)
@@ -345,7 +352,7 @@ class JsPluginHost(
                     var ref = hit.ref
                     if (hit.verify && !item.isSeries) {
                         val meta = if ("details" in exported) runCatching { invokeFn("details", JsonPrimitive(hit.ref), SEARCH_MS) }.getOrNull() else null
-                        if (!JsPluginMatch.confirmsYear(meta, query)) {
+                        if (!JsPluginMatch.confirmsOrAllowsRomanized(meta, query)) {
                             lastError = CallError("Sin coincidencias", "not_found")
                             continue
                         }
@@ -353,11 +360,14 @@ class JsPluginHost(
                     if (item.isSeries && season > 0) {
                         if ("episodes" !in exported) break
                         val epRes = invokeFn("episodes", JsonPrimitive(hit.ref), EPISODES_MS)
-                        if (hit.verify && !JsPluginMatch.confirmsYear((epRes as? JsonObject)?.get("series"), query)) {
+                        if (hit.verify && !JsPluginMatch.confirmsOrAllowsRomanized((epRes as? JsonObject)?.get("series"), query)) {
                             lastError = CallError("Sin coincidencias", "not_found")
                             continue
                         }
-                        ref = JsPluginMatch.pickEpisodeRef(JsPluginMatch.flattenEpisodes(epRes), season, episode.coerceAtLeast(1))
+                        val flatEps = JsPluginMatch.flattenEpisodes(epRes)
+                        val epNum = episode.coerceAtLeast(1)
+                        ref = JsPluginMatch.pickEpisodeRef(flatEps, season, epNum)
+                            .ifEmpty { if (hit.seasonMatched) JsPluginMatch.pickEpisodeRef(flatEps, 1, epNum) else "" }
                         if (ref.isEmpty()) {
                             lastError = CallError("Episodio no encontrado", "not_found")
                             continue

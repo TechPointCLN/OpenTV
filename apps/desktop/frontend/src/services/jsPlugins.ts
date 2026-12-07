@@ -2,7 +2,7 @@ import type { Episode, InstalledPlugin, MediaItem, PluginLiveChannel, StreamSour
 import {
   absorbCookies,
   asRecord,
-  confirmsYear,
+  confirmsOrAllowsRomanized,
   cookieHeaderFor,
   pickEpisodeRef,
   pickSearchHits,
@@ -892,7 +892,14 @@ export class IsolatedJsPluginRunner {
     let lastError: unknown = null;
     if (names.includes('search')) {
       const hitsRaw = await invokeFn('search', [searchArg], TIMEOUTS.search);
-      const query = { title: item.title, originalTitle, year, kind } as const;
+      const query = {
+        title: item.title,
+        originalTitle,
+        year,
+        kind,
+        isAnime: Boolean(item.isAnime || item.type === 'anime'),
+        season: episode?.season || 0,
+      } as const;
       const hits = pickSearchHits(toArray(hitsRaw, 'items', 'results'), query);
       if (!hits.length) throw new PluginCallError('Sin coincidencias', 'not_found');
       for (const hit of hits) {
@@ -902,7 +909,7 @@ export class IsolatedJsPluginRunner {
             const meta = names.includes('details')
               ? await invokeFn('details', [hit.ref], TIMEOUTS.search).catch(() => null)
               : null;
-            if (!confirmsYear(meta, query)) {
+            if (!confirmsOrAllowsRomanized(meta, query)) {
               lastError = new PluginCallError('Sin coincidencias', 'not_found');
               continue;
             }
@@ -910,11 +917,14 @@ export class IsolatedJsPluginRunner {
           if (isSeries && episode) {
             if (!names.includes('episodes')) break;
             const epRes = await invokeFn('episodes', [hit.ref], TIMEOUTS.episodes);
-            if (hit.verify && !confirmsYear(asRecord(epRes).series, query)) {
+            if (hit.verify && !confirmsOrAllowsRomanized(asRecord(epRes).series, query)) {
               lastError = new PluginCallError('Sin coincidencias', 'not_found');
               continue;
             }
-            ref = pickEpisodeRef(flattenKinoEpisodes(epRes), episode.season || 1, episode.number || 1);
+            const flatEps = flattenKinoEpisodes(epRes);
+            const reqS = episode.season || 1;
+            const reqE = episode.number || 1;
+            ref = pickEpisodeRef(flatEps, reqS, reqE) || (hit.seasonMatched ? pickEpisodeRef(flatEps, 1, reqE) : '');
             if (!ref) {
               lastError = new PluginCallError('Episodio no encontrado', 'not_found');
               continue;

@@ -16,8 +16,21 @@ import kotlin.math.abs
  */
 object JsPluginMatch {
 
-    data class TitleQuery(val title: String, val originalTitle: String = "", val year: Int = 0, val kind: String)
-    data class Hit(val ref: String, val score: Double, val title: String, val verify: Boolean)
+    data class TitleQuery(
+        val title: String,
+        val originalTitle: String = "",
+        val year: Int = 0,
+        val kind: String,
+        val isAnime: Boolean = false,
+        val season: Int = 0,
+    )
+    data class Hit(
+        val ref: String,
+        val score: Double,
+        val title: String,
+        val verify: Boolean,
+        val seasonMatched: Boolean = false,
+    )
     data class StreamRow(
         val url: String,
         val label: String,
@@ -118,10 +131,24 @@ object JsPluginMatch {
 
     private val TITLE_YEAR_RE = Regex("""\s*[(\[]((?:19|20)\d{2})[)\]]\s*$""")
 
-    /** Same rules as the PC: close title, or the site's first same-year hit; yearless first hit needs `details()`. */
+    fun hasNonLatinOriginal(q: TitleQuery): Boolean =
+        q.originalTitle.isNotBlank() && normTitle(q.originalTitle).isEmpty()
+
+    private fun matchesRequestedSeason(title: String, season: Int): Boolean {
+        if (season < 2) return false
+        val n = normTitle(title)
+        if (n.isEmpty()) return false
+        val re = Regex("""\b(?:season\s*$season|$season(?:nd|rd|th)\s*season|temporada\s*$season|s$season)\b""")
+        if (re.containsMatchIn(n)) return true
+        if (season >= 4 && Regex("""\bfinal season\b""").containsMatchIn(n)) return true
+        return false
+    }
+
+    /** Same rules as the PC: close title, same-year hit, split anime seasons, and romanized anime fallback. */
     fun pickSearchHits(hits: List<JsonObject>, q: TitleQuery, max: Int = 2): List<Hit> {
         val names = listOf(q.title, q.originalTitle).filter { it.isNotBlank() }
         val normNames = names.map { normTitle(it) }.filter { it.isNotEmpty() }
+        val animeRomanized = q.isAnime || hasNonLatinOriginal(q)
         val out = mutableListOf<Hit>()
         var exactFound = false
         hits.forEachIndexed { index, hit ->
@@ -139,25 +166,31 @@ object JsPluginMatch {
                 ?: 0
             val yearKnown = year > 0 && q.year > 0
             val yearDiff = if (yearKnown) abs(year - q.year) else 0
+            val seasonMatched = animeRomanized && q.season > 1 && matchesRequestedSeason(title, q.season)
             // Movies must match ±1. Series years drift a little (first air date vs. season), but a
             // same-named show years apart is a remake ("La oficina" 2015 MX vs "The Office" 2005 US).
-            if (yearKnown && yearDiff > (if (q.kind == "movie") 1 else 2)) return@forEachIndexed
+            if (!seasonMatched && yearKnown && yearDiff > (if (q.kind == "movie") 1 else 2)) return@forEachIndexed
             val sameYear = yearKnown && yearDiff == 0
             // "Los juegos del hambre: En llamas" contains "Los juegos del hambre": when one title extends
             // the other it is usually another film of the saga, so it only counts with the exact same year.
             val nh = normTitle(title)
-            val extendsQuery = sim < 1.0 && normNames.any { isLongerTitleOf(nh, it) || isLongerTitleOf(it, nh) }
+            val extendsQuery = !seasonMatched && sim < 1.0 && normNames.any { isLongerTitleOf(nh, it) || isLongerTitleOf(it, nh) }
             if (extendsQuery && !sameYear) return@forEachIndexed
-            if (sim == 1.0) exactFound = true
-            val accepted = sim >= 0.6 || (index == 0 && sameYear) || (index < 3 && sameYear && sim >= 0.34)
-            val verify = !accepted && year == 0 && q.year > 0 && index == 0
+            if (sim == 1.0 && !seasonMatched) exactFound = true
+            val accepted = seasonMatched || sim >= 0.6 || (index == 0 && sameYear) || (index < 3 && sameYear && sim >= 0.34)
+            val verify = !accepted && year == 0 && (q.year > 0 || animeRomanized) && index == 0
             if (!accepted && !verify) return@forEachIndexed
-            val score = if (verify) 0.2 else sim + (if (sameYear) 0.3 else if (yearKnown && yearDiff <= 1) 0.1 else 0.0) - index * 0.02
-            out.add(Hit(ref, score, title, verify))
+            val score = when {
+                seasonMatched -> 0.92 - index * 0.02
+                verify -> 0.2
+                else -> sim + (if (sameYear) 0.3 else if (yearKnown && yearDiff <= 1) 0.1 else 0.0) - index * 0.02
+            }
+            out.add(Hit(ref, score, title, verify, seasonMatched))
         }
         // Streams of every kept hit are merged, so once the site lists the exact title, other
-        // similar titles (another film of the saga) are dropped.
-        val kept = if (exactFound) out.filter { h -> !h.verify && names.any { titleSimilarity(it, h.title) == 1.0 } } else out
+        // similar titles (another film of the saga) are dropped — unless a split anime season matched.
+        val hasSeasonMatch = out.any { it.seasonMatched }
+        val kept = if (exactFound && !hasSeasonMatch) out.filter { h -> !h.verify && names.any { titleSimilarity(it, h.title) == 1.0 } } else out
         return kept.sortedByDescending { it.score }.take(max)
     }
 
@@ -169,6 +202,12 @@ object JsPluginMatch {
         val year = yearOf((meta as? JsonObject)?.get("year"))
         if (year == 0 || q.year == 0) return false
         return abs(year - q.year) <= if (q.kind == "series") 1 else 0
+    }
+
+    fun confirmsOrAllowsRomanized(meta: JsonElement?, q: TitleQuery): Boolean {
+        val year = yearOf((meta as? JsonObject)?.get("year"))
+        if (year > 0) return confirmsYear(meta, q)
+        return q.isAnime || hasNonLatinOriginal(q)
     }
 
     /** Flattens an episodes answer (list, `{episodes}`, `{seasons:[{episodes}]}`). */

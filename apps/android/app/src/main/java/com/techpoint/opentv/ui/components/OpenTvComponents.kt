@@ -13,6 +13,8 @@ import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -838,6 +840,7 @@ fun OpenTvChip(
  * On TV focus starts on the recommended row; each dropdown opens a small D-pad list
  * (focus on the current value, Back closes it and focus returns to the button). No blur.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SourcePickerDialog(
     title: String,
@@ -949,15 +952,16 @@ fun SourcePickerDialog(
                         OpenTvRoundIconButton(Icons.Rounded.Close, "Cerrar", onDismiss, size = 36.dp)
                     }
 
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
+                    FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth(),
                     ) {
                         PickerSelect(
                             label = "Idioma",
                             value = filters.lang,
                             options = langOptions,
+                            isActive = filters.lang != "all",
                             onChange = { filters = filters.copy(lang = it) },
                             compact = ui.isTv,
                         )
@@ -965,6 +969,7 @@ fun SourcePickerDialog(
                             label = "Tipo",
                             value = filters.type,
                             options = typeOptions,
+                            isActive = filters.type != "all",
                             onChange = { next ->
                                 filters = filters.copy(type = next)
                                 val mode = when (next) {
@@ -980,6 +985,7 @@ fun SourcePickerDialog(
                             label = "Calidad",
                             value = filters.quality,
                             options = qualityOptions,
+                            isActive = filters.quality != "all",
                             onChange = { filters = filters.copy(quality = it) },
                             compact = ui.isTv,
                         )
@@ -987,6 +993,7 @@ fun SourcePickerDialog(
                             label = "Ordenar",
                             value = filters.sort,
                             options = sortOptions,
+                            isActive = filters.sort != "recommended",
                             onChange = { filters = filters.copy(sort = it) },
                             compact = ui.isTv,
                         )
@@ -995,6 +1002,7 @@ fun SourcePickerDialog(
                                 label = "Proveedor",
                                 value = filters.provider,
                                 options = providerOptions,
+                                isActive = filters.provider.isNotEmpty(),
                                 onChange = { next ->
                                     filters = filters.copy(provider = next)
                                     if (next.isNotBlank()) onSearchDirective?.invoke("provider", next)
@@ -1096,6 +1104,7 @@ fun PickerSelect(
     options: List<SourceRanker.PickerOption>,
     onChange: (String) -> Unit,
     compact: Boolean = false,
+    isActive: Boolean = value != "all" && value.isNotEmpty(),
 ) {
     val ui = LocalOpenTvUi.current
     var open by remember { mutableStateOf(false) }
@@ -1104,7 +1113,7 @@ fun PickerSelect(
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
     val current = options.firstOrNull { it.value == value } ?: options.firstOrNull()
-    val shape = RoundedCornerShape(if (compact) 10.dp else 12.dp)
+    val shape = RoundedCornerShape(12.dp)
     val density = LocalDensity.current
 
     // Focus goes back to the button once the list closes (pick or Back).
@@ -1122,37 +1131,47 @@ fun PickerSelect(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 8.dp),
             modifier = Modifier
-                .height(if (compact) 34.dp else 44.dp)
-                .widthIn(min = if (compact) 84.dp else 140.dp)
+                .height(if (compact) 38.dp else 42.dp)
                 .clip(shape)
-                .background(if (focused || open) OpenTvColors.GlassFillFocus else OpenTvColors.GlassFill)
+                .background(
+                    when {
+                        focused || open -> OpenTvColors.GlassFillFocus
+                        isActive -> OpenTvColors.fg(0.14f)
+                        else -> OpenTvColors.GlassFill
+                    },
+                )
                 .border(
                     width = if (focused) 2.dp else 1.dp,
                     color = when {
                         focused -> OpenTvColors.FocusRing
-                        open || value != "all" -> ui.accent.color
+                        open || isActive -> ui.accent.color
                         else -> OpenTvColors.GlassBorder
                     },
                     shape = shape,
                 )
                 .focusRequester(buttonFocus)
                 .clickable(interactionSource = interaction, indication = null) { open = true }
-                .padding(horizontal = if (compact) 10.dp else 14.dp),
+                .padding(horizontal = if (compact) 12.dp else 14.dp),
         ) {
-            Text(label, color = OpenTvColors.TextMuted, fontSize = if (compact) 11.sp else 12.5.sp, maxLines = 1)
             Text(
-                current?.label.orEmpty(),
+                text = label,
+                color = OpenTvColors.TextMuted,
+                fontSize = if (compact) 11.5.sp else 12.5.sp,
+                maxLines = 1,
+            )
+            Text(
+                text = current?.label.orEmpty(),
                 color = OpenTvColors.Content,
                 fontWeight = FontWeight.SemiBold,
-                fontSize = if (compact) 12.sp else 14.sp,
+                fontSize = if (compact) 12.5.sp else 13.5.sp,
                 maxLines = 1,
-                modifier = Modifier.weight(1f, fill = false),
+                overflow = TextOverflow.Ellipsis,
             )
             Icon(
                 Icons.Rounded.KeyboardArrowDown,
                 contentDescription = null,
                 tint = OpenTvColors.TextSecondary,
-                modifier = Modifier.size(if (compact) 15.dp else 18.dp),
+                modifier = Modifier.size(if (compact) 16.dp else 18.dp),
             )
         }
         if (open) {

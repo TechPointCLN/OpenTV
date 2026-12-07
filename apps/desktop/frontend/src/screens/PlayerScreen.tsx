@@ -2310,15 +2310,25 @@ export const PlayerScreen: React.FC<PlayerScreenProps> = ({
         </div>
       )}
 
-      {/* Loading screen until the first frame: black, dimmed backdrop, title and the current step */}
+      {/* Loading screen until the first frame: black, dimmed backdrop, title, status and original top-left Back button */}
       {!started && !offlineUrl && (
-        <div className="pointer-events-none absolute inset-0 z-10 bg-black">
+        <div className="absolute inset-0 z-10 bg-black">
           {loadingArt && (
-            <img src={loadingArt} alt="" className="h-full w-full object-cover opacity-35" />
+            <img src={loadingArt} alt="" className="pointer-events-none h-full w-full object-cover opacity-35" />
           )}
-          <div className="absolute inset-0 bg-gradient-to-b from-black/60 via-black/75 to-black/95" />
+          <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-black/60 via-black/75 to-black/95" />
           {!errorMsg && (
-            <div className="absolute inset-0 flex flex-col items-center justify-center gap-2.5 px-12 text-center">
+            <button
+              type="button"
+              onClick={onExit}
+              aria-label="Volver"
+              className="absolute top-6 left-8 z-20 flex h-11 w-11 items-center justify-center rounded-full border border-white/15 bg-[#0e0e11]/75 text-white transition hover:scale-105 hover:bg-white/20 cursor-pointer"
+            >
+              <ArrowLeft className="h-5 w-5" />
+            </button>
+          )}
+          {!errorMsg && (
+            <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-2.5 px-12 text-center">
               <div className="line-clamp-2 max-w-3xl font-display text-[28px] font-extrabold text-white">{item.title}</div>
               {episode && (
                 <div className="max-w-2xl truncate text-[14px] text-white/70">
@@ -2332,9 +2342,6 @@ export const PlayerScreen: React.FC<PlayerScreenProps> = ({
               />
               <div className="mt-2 text-[15px] font-semibold text-white">{statusMsg}</div>
             </div>
-          )}
-          {!errorMsg && (
-            <div className="absolute inset-x-0 bottom-7 text-center text-[11.5px] text-white/40">Pulsa Esc para cancelar</div>
           )}
         </div>
       )}

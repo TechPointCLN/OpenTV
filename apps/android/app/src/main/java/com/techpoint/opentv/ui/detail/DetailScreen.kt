@@ -220,9 +220,15 @@ fun DetailScreen(
         }
     }
 
+    val activePluginIds = remember(plugins) {
+        plugins.filter { !it.disabled && (it.hasStream || it.kind == "kino-js") }.map { it.id }.toSet()
+    }
+    val activePluginsSig = remember(activePluginIds) { activePluginIds.sorted().joinToString(",") }
+
     fun cachedSources(ep: Episode?): List<StreamSource>? {
-        val cached = sourcesCache["${detail.item.id}_${ep?.id ?: "movie"}"] ?: return null
-        return cached.second.takeIf { System.currentTimeMillis() - cached.first < 3 * 60_000L && it.isNotEmpty() }
+        val cached = sourcesCache["${detail.item.id}_${ep?.id ?: "movie"}_$activePluginsSig"] ?: return null
+        val fresh = cached.second.filter { it.addonId.isBlank() || it.addonId in activePluginIds }
+        return fresh.takeIf { System.currentTimeMillis() - cached.first < 3 * 60_000L && it.isNotEmpty() }
     }
 
     suspend fun loadRankedSources(
@@ -232,13 +238,16 @@ fun DetailScreen(
         providerId: String? = null,
     ): List<StreamSource> {
         val category = SourceIntelligence.classifyTitle(detail.item)
-        val intelKey = SourceIntelligence.cacheKey(detail.item.id, ep?.season ?: 0, ep?.number ?: 0)
+        val intelKey = SourceIntelligence.cacheKey(detail.item.id, ep?.season ?: 0, ep?.number ?: 0, activePluginsSig)
         if (mode == "full" && providerId == null) {
-            SourceIntelligence.getCachedSources(intelKey)?.let {
-                sources = it
-                loadingSources = false
-                return it
-            }
+            SourceIntelligence.getCachedSources(intelKey)
+                ?.filter { it.addonId.isBlank() || it.addonId in activePluginIds }
+                ?.takeIf { it.isNotEmpty() }
+                ?.let {
+                    sources = it
+                    loadingSources = false
+                    return it
+                }
             cachedSources(ep)?.let {
                 sources = it
                 loadingSources = false
@@ -317,7 +326,7 @@ fun DetailScreen(
         val ranked = rankNow(deduped)
         sources = ranked
         if (ranked.isNotEmpty() && mode == "full" && providerId == null) {
-            sourcesCache["${detail.item.id}_${ep?.id ?: "movie"}"] = System.currentTimeMillis() to ranked
+            sourcesCache["${detail.item.id}_${ep?.id ?: "movie"}_$activePluginsSig"] = System.currentTimeMillis() to ranked
             SourceIntelligence.putCachedSources(intelKey, ranked)
         }
         loadingSources = false
@@ -682,7 +691,7 @@ fun DetailScreen(
             }
             SourcePickerDialog(
                 title = subTitle,
-                sources = sources,
+                sources = sources.filter { it.addonId.isBlank() || it.addonId in activePluginIds },
                 loading = loadingSources,
                 isEpisode = pickerEpisode != null,
                 providers = activeProviders,

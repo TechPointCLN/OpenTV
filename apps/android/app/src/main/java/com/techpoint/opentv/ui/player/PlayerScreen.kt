@@ -984,6 +984,7 @@ fun VodPlayerScreen(
                 item = item,
                 episode = episode,
                 status = searchStatus ?: state.statusBanner.ifBlank { "Cargando video…" },
+                onBack = onBack,
             )
         } else if (state.isBuffering && !isInPipMode) {
             Column(
@@ -1602,9 +1603,10 @@ fun VodPlayerScreen(
                     }
                 }
             }
+            val activeIds = remember(activeProviders) { activeProviders.map { it.first }.toSet() }
             SourcePickerDialog(
                 title = titleHeader,
-                sources = sessionRanked,
+                sources = sessionRanked.filter { it.addonId.isBlank() || it.addonId in activeIds },
                 loading = searchStatus != null || pickerSearching,
                 isEpisode = episode != null,
                 providers = activeProviders,
@@ -1804,6 +1806,7 @@ private fun PlayerLoadingScreen(
     item: MediaItem,
     episode: Episode?,
     status: String,
+    onBack: (() -> Unit)? = null,
 ) {
     val ui = LocalOpenTvUi.current
     Box(Modifier.fillMaxSize().background(Color.Black)) {
@@ -1826,6 +1829,16 @@ private fun PlayerLoadingScreen(
                         ),
                     ),
             )
+        }
+        if (onBack != null && !ui.isTv) {
+            Box(Modifier.align(Alignment.TopStart).statusBarsPadding().padding(horizontal = 20.dp, vertical = 14.dp)) {
+                OpenTvRoundIconButton(
+                    icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                    contentDescription = "Volver",
+                    onClick = onBack,
+                    size = 40.dp,
+                )
+            }
         }
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -1868,8 +1881,8 @@ private fun PlayerLoadingScreen(
 
 /** Player loading screen shown while the title's detail/episode is still being resolved. */
 @Composable
-fun PlayerPreparingScreen(item: MediaItem) {
-    PlayerLoadingScreen(item = item, episode = null, status = "Preparando el video…")
+fun PlayerPreparingScreen(item: MediaItem, onBack: (() -> Unit)? = null) {
+    PlayerLoadingScreen(item = item, episode = null, status = "Preparando el video…", onBack = onBack)
 }
 
 /** Pill action button matching the `-10s` / `+10s` round transport buttons in the dark player HUD. */

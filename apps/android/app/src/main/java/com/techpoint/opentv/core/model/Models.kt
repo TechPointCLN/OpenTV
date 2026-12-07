@@ -316,8 +316,8 @@ data class SubtitleStylePrefs(
 @Serializable
 data class PlaybackPrefs(
     val preferredAudioLang: String = "es",
-    // Auto-select embedded subtitles in the preferred language (PC `subtitlesEnabled`).
-    val subtitlesEnabled: Boolean = true,
+    // Auto-select embedded subtitles in the preferred language (PC `subtitlesEnabled`, off by default).
+    val subtitlesEnabled: Boolean = false,
     val autoNextEpisode: Boolean = true,
     // Skip the opening automatically when real timestamps exist (AniSkip / IntroDB). Off by default.
     val autoSkipIntro: Boolean = false,

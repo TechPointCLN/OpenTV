@@ -251,8 +251,9 @@ export const PluginsScreen: React.FC<PluginsScreenProps> = ({
           if (added === 0) throw new Error('No se pudo instalar ninguna fuente de la colección');
           onToast(`Colección “${inspected.name}”: ${added} fuentes agregadas`);
         } else {
-          onUpsertPlugin(inspected.plugin);
-          onToast(`Fuente “${inspected.plugin.name}” agregada`);
+          const pluginToSave = customName?.trim() ? { ...inspected.plugin, name: customName.trim() } : inspected.plugin;
+          onUpsertPlugin(pluginToSave);
+          onToast(`Fuente “${pluginToSave.name}” agregada`);
         }
         setAddOpen(false); setManualInput(''); setManualName('');
         return;

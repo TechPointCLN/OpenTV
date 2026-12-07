@@ -1482,10 +1482,9 @@ mod tests {
     async fn live_smoke_anime_plugins() {
         let dns = Dnsx::new();
         let http = reqwest::Client::new();
-        for (id, base) in [
-            ("animeav1", "https://raw.githubusercontent.com/LifReizei/K-Av1/HEAD"),
-            ("latanime", "https://raw.githubusercontent.com/sonny-debug12/latanime-kino/HEAD"),
-            ("monoschinos", "https://raw.githubusercontent.com/syberia1/MonosChinos/HEAD"),
+        for (id, base, query) in [
+            ("animestv", "https://raw.githubusercontent.com/EdgarLeonArchuleta19/opentv-sources/main/animestv", "Ataque a los titanes"),
+            ("fuentestv", "https://raw.githubusercontent.com/EdgarLeonArchuleta19/opentv-sources/main/fuentestv", "Inception"),
         ] {
             let t0 = std::time::Instant::now();
             let Ok(m_resp) = http.get(format!("{base}/kino-plugin.json")).send().await else {
@@ -1503,7 +1502,7 @@ mod tests {
                 "key": id,
                 "code": code,
                 "fn": "__load_only",
-                "setup": { "manifest": manifest, "appVersion": "3.0.1" }
+                "setup": { "manifest": manifest, "appVersion": "3.0.2" }
             })).await;
             println!("[{id}] load ({}ms) => ok={} names={} err={}", t0.elapsed().as_millis(), loaded["ok"], loaded["names"], loaded["error"]);
             if loaded["ok"].as_bool() != Some(true) {
@@ -1515,15 +1514,15 @@ mod tests {
                 "key": id,
                 "code": code,
                 "fn": "search",
-                "setup": { "manifest": manifest, "appVersion": "3.0.1" },
-                "args": [{ "q": "Solo Leveling", "query": "Solo Leveling", "type": "anime", "kind": "series", "year": 2024 }],
+                "setup": { "manifest": manifest, "appVersion": "3.0.2" },
+                "args": [{ "q": query, "query": query, "type": "anime", "kind": "series" }],
                 "timeoutMs": 15_000
             })).await;
             let items = search["value"].as_array()
                 .or_else(|| search["value"]["items"].as_array())
                 .or_else(|| search["value"]["results"].as_array());
             let count = items.map(|a| a.len()).unwrap_or(0);
-            println!("[{id}] search ({}ms) => ok={} count={} err={}", t1.elapsed().as_millis(), search["ok"], count, search["error"]);
+            println!("[{id}] search({query}, {}ms) => ok={} count={} err={}", t1.elapsed().as_millis(), search["ok"], count, search["error"]);
 
             let Some(first_ref) = items.and_then(|a| a.first()).and_then(|it| {
                 it["ref"].as_str().or_else(|| it["id"].as_str()).or_else(|| it["url"].as_str())
@@ -1535,13 +1534,12 @@ mod tests {
                 "key": id,
                 "code": code,
                 "fn": "episodes",
-                "setup": { "manifest": manifest, "appVersion": "3.0.1" },
+                "setup": { "manifest": manifest, "appVersion": "3.0.2" },
                 "args": [first_ref],
                 "timeoutMs": 15_000
             })).await;
             let ep_list = eps["value"].as_array()
-                .or_else(|| eps["value"]["episodes"].as_array())
-                .or_else(|| eps["value"]["seasons"].as_array().and_then(|s| s.first()).and_then(|s| s["episodes"].as_array()));
+                .or_else(|| eps["value"]["episodes"].as_array());
             let ep_count = ep_list.map(|a| a.len()).unwrap_or(0);
             println!("[{id}] episodes({first_ref}, {}ms) => ok={} count={} err={}", t2.elapsed().as_millis(), eps["ok"], ep_count, eps["error"]);
 
@@ -1553,13 +1551,13 @@ mod tests {
                 "key": id,
                 "code": code,
                 "fn": "resolve",
-                "setup": { "manifest": manifest, "appVersion": "3.0.1" },
+                "setup": { "manifest": manifest, "appVersion": "3.0.2" },
                 "args": [ep_ref],
                 "timeoutMs": 20_000
             })).await;
             println!("[{id}] resolve({ep_ref}, {}ms) => ok={} code={} err={} val_preview={}",
                 t3.elapsed().as_millis(), resolved["ok"], resolved["code"], resolved["error"],
-                resolved["value"].to_string().chars().take(280).collect::<String>());
+                resolved["value"].to_string().chars().take(320).collect::<String>());
         }
         release_all_workers();
     }

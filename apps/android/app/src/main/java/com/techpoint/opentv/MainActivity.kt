@@ -823,7 +823,7 @@ private fun OpenTvRootScreen(
                         )
                     }
                 }
-                PlayerPreparingScreen(route.item)
+                PlayerPreparingScreen(route.item, onBack = { if (backStack.size > 1) backStack.removeAt(backStack.lastIndex) })
             } else {
                 val nextEp = remember(route.episode, route.allEpisodes) {
                     val cur = route.episode ?: return@remember null

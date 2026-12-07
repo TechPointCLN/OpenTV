@@ -12,6 +12,7 @@ import type {
   WatchProgress,
 } from '../types/models';
 import { PRESET_M3U_LISTS, isBuiltinUrl, isRetiredM3uUrl, seedBuiltinPlugins, stremioBaseFromUrl } from '../services/catalogs';
+import { clearSourceSearchCache } from '../services/sourceSearch';
 import { desktopApi } from '../services/tauri';
 import { withThemeDefault } from '../services/theme';
 
@@ -490,6 +491,7 @@ export const useAppStore = create<AppStore>((set, get) => {
     togglePluginDisabled: (url) => {
       if (isBuiltinUrl(url)) return;
       const base = stremioBaseFromUrl(url);
+      clearSourceSearchCache();
       updateAndSave((s) => ({
         ...s,
         plugins: s.plugins.map((p) => (stremioBaseFromUrl(p.url) === base ? { ...p, disabled: !p.disabled } : p)),
@@ -499,6 +501,7 @@ export const useAppStore = create<AppStore>((set, get) => {
     removePlugin: (url) => {
       if (isBuiltinUrl(url)) return;
       const base = stremioBaseFromUrl(url);
+      clearSourceSearchCache();
       updateAndSave((s) => ({
         ...s,
         plugins: s.plugins.filter((p) => stremioBaseFromUrl(p.url) !== base),

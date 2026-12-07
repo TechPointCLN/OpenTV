@@ -343,7 +343,12 @@ object SourceIntelligence {
 
     // ---- Resolved source TTL cache ----
 
-    fun cacheKey(itemId: String, season: Int, episode: Int): String = "$itemId:$season:$episode"
+    fun cacheKey(itemId: String, season: Int, episode: Int, activeSig: String = ""): String =
+        if (activeSig.isEmpty()) "$itemId:$season:$episode" else "$itemId:$season:$episode|$activeSig"
+
+    fun clearSourceCache() {
+        sourceCache.clear()
+    }
 
     fun getCachedSources(key: String, now: Long = System.currentTimeMillis()): List<StreamSource>? {
         val entry = sourceCache[key] ?: return null

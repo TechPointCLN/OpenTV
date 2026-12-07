@@ -879,8 +879,15 @@ private fun SettingsDetailPanel(
                     item(key = "play_subs") {
                         val sub = appState.playback.subtitleStyle
                         SetGroup("Subtítulos") {
+                            SetRow("Mostrar subtítulos", divider = false) {
+                                SetSeg(
+                                    options = listOf("No", "Sí"),
+                                    selected = if (appState.playback.subtitlesEnabled) 1 else 0,
+                                    onSelect = { i -> onUpdatePlayback { p -> p.copy(subtitlesEnabled = i == 1) } },
+                                )
+                            }
                             val langs = listOf("es", "pt", "en")
-                            SetRow("Idioma", divider = false) {
+                            SetRow("Idioma") {
                                 SetSeg(
                                     options = listOf("Español", "Portugués", "Inglés"),
                                     selected = langs.indexOf(sub.preferredLang).coerceAtLeast(0),

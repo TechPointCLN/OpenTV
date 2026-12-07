@@ -98,13 +98,20 @@ export function isBuiltinUrl(url: string): boolean {
   return BUILTIN_PLUGINS.some((p) => stremioBaseFromUrl(p.url) === base);
 }
 
+const ANIMESTV_URL = 'https://raw.githubusercontent.com/EdgarLeonArchuleta19/opentv-sources/main/animestv/kino-plugin.json';
+const OLD_ANIMEAV1_BASE = stremioBaseFromUrl('https://raw.githubusercontent.com/LifReizei/K-Av1/HEAD/kino-plugin.json');
+const ANIMESTV_BASE = stremioBaseFromUrl(ANIMESTV_URL);
+
 export function seedBuiltinPlugins(current: InstalledPlugin[]): InstalledPlugin[] {
   const builtinByBase = new Map(BUILTIN_PLUGINS.map((b) => [stremioBaseFromUrl(b.url), b]));
-  const list = current.map((p) => {
-    const b = builtinByBase.get(stremioBaseFromUrl(p.url));
-    // Built-in plugins keep their capabilities even if an old save lost them (e.g. OpenSubtitles without `hasSubtitles`).
-    return b
-      ? {
+  const list = current
+    .filter((p) => !isRetiredPluginUrl(p.url))
+    .map((p) => {
+      const base = stremioBaseFromUrl(p.url);
+      const b = builtinByBase.get(base);
+      // Built-in plugins keep their capabilities even if an old save lost them (e.g. OpenSubtitles without `hasSubtitles`).
+      if (b) {
+        return {
           ...p,
           builtin: true,
           disabled: false,
@@ -113,9 +120,16 @@ export function seedBuiltinPlugins(current: InstalledPlugin[]): InstalledPlugin[
           hasSubtitles: p.hasSubtitles || b.hasSubtitles,
           hasCatalog: p.hasCatalog || b.hasCatalog,
           hasMeta: p.hasMeta || b.hasMeta,
-        }
-      : p;
-  });
+        };
+      }
+      if (base === OLD_ANIMEAV1_BASE) {
+        return { ...p, url: ANIMESTV_URL, baseUrl: ANIMESTV_BASE, name: 'AnimesTV' };
+      }
+      if (base === ANIMESTV_BASE && p.name !== 'AnimesTV') {
+        return { ...p, name: 'AnimesTV' };
+      }
+      return p;
+    });
   const seen = new Set(list.map((p) => stremioBaseFromUrl(p.url)));
   for (const b of BUILTIN_PLUGINS) {
     const base = stremioBaseFromUrl(b.url);
@@ -177,6 +191,8 @@ const RETIRED_M3U_URLS = new Set(
     'https://raw.githubusercontent.com/BuddyChewChew/app-m3u-generator/main/playlists/plutotv_ar.m3u',
     'https://raw.githubusercontent.com/BuddyChewChew/app-m3u-generator/main/playlists/samsungtvplus_es.m3u',
     'https://raw.githubusercontent.com/BuddyChewChew/app-m3u-generator/main/playlists/plutotv_es.m3u',
+    'https://raw.githubusercontent.com/Free-TV/IPTV/master/playlist.m3u8',
+    'https://www.tdtchannels.com/lists/tv.m3u8',
   ].map((url) => url.toLowerCase()),
 );
 
@@ -184,27 +200,45 @@ export function isRetiredM3uUrl(url: string): boolean {
   return RETIRED_M3U_URLS.has(url.trim().toLowerCase());
 }
 
+const RETIRED_PLUGIN_BASES = new Set(
+  [
+    'https://raw.githubusercontent.com/xuper-plugin/kino-plugin-pelispedia/HEAD/kino-plugin.json',
+    'https://raw.githubusercontent.com/xuper-plugin/kino-plugin-cinehdplus/HEAD/kino-plugin.json',
+    'https://raw.githubusercontent.com/xuper-plugin/kino-plugin-sololatino/HEAD/kino-plugin.json',
+    'https://raw.githubusercontent.com/xuper-plugin/kino-plugin-serieskao/HEAD/kino-plugin.json',
+    'https://raw.githubusercontent.com/xuper-plugin/kino-plugin-animes-es/HEAD/kino-plugin.json',
+    'https://raw.githubusercontent.com/baskettv23/Pelispanda/HEAD/kino-plugin.json',
+    'https://raw.githubusercontent.com/syberia1/frametv/HEAD/kino-plugin.json',
+    'https://raw.githubusercontent.com/baskettv23/Framextv/HEAD/kino-plugin.json',
+    'https://cncverse.dpdns.org/manifest.json',
+    'https://pigamer37.alwaysdata.net/manifest.json',
+    'https://7a82163c306e-stremio-netflix-catalog-addon.baby-beamup.club/manifest.json',
+    'https://1fe84bc728af-imdb-catalogs.baby-beamup.club/manifest.json',
+  ].map((url) => stremioBaseFromUrl(url)),
+);
+
+export function isRetiredPluginUrl(url: string): boolean {
+  const base = stremioBaseFromUrl(url);
+  return Boolean(base && RETIRED_PLUGIN_BASES.has(base));
+}
+
 export const PRESET_M3U_LISTS: M3uPlaylist[] = [
+  { id: 'pluto_mx', name: 'Pluto TV México y Latam', url: 'https://raw.githubusercontent.com/BuddyChewChew/app-m3u-generator/main/playlists/plutotv_mx.m3u', description: '200+ canales gratis en español: cine, series, anime, deportes e infantil', enabled: true },
   { id: 'free_sports_world', name: 'Deportes del Mundo', url: 'https://raw.githubusercontent.com/freecasthub/public-iptv/main/sports.m3u', description: 'Fuentes deportivas oficiales: FIFA+, Red Bull TV, Motorsport.tv, Teledeporte, Esport3 y L’Équipe', enabled: true },
   { id: 'official_news_world', name: 'Noticias Oficiales del Mundo', url: 'https://raw.githubusercontent.com/freecasthub/public-iptv/main/news.m3u', description: 'HLS oficial: DW Español, France 24, BBC, ABC News Live, Al Jazeera, NHK World y Euronews', enabled: true },
   { id: 'official_channels_world', name: 'Emisoras Oficiales del Mundo', url: 'https://raw.githubusercontent.com/freecasthub/public-iptv/main/playlist.m3u', description: 'Canales públicos y legales verificados: noticias, deportes, cultura, educación y meteorología', enabled: true },
-  { id: 'free_tv_curated', name: 'TV Gratis Curada', url: 'https://raw.githubusercontent.com/Free-TV/IPTV/master/playlist.m3u8', description: 'Selección HD de canales públicos y FAST: Pluto TV, Plex, Roku, Samsung TV Plus y YouTube', enabled: true },
-  { id: 'pluto_mx', name: 'Pluto TV México y Latam', url: 'https://raw.githubusercontent.com/BuddyChewChew/app-m3u-generator/main/playlists/plutotv_mx.m3u', description: '200+ canales gratis en español: cine, series, anime, deportes e infantil', enabled: true },
-  { id: 'es_tdt', name: 'TDTChannels España (Oficial)', url: 'https://www.tdtchannels.com/lists/tv.m3u8', description: 'Canales abiertos verificados con guía de programación', enabled: true },
 ];
 
 export const COMMUNITY_PLUGINS: CommunityPlugin[] = [
-  { id: 'notorrent', name: 'NoTorrent', url: 'https://addon.notorrent2.workers.dev/manifest.json', description: 'Películas y series en español desde los catálogos de Netflix, Disney+, Max, Prime Video, Apple TV+ y más', category: 'directas', kind: 'stremio', recommendedRank: 1 },
-  { id: 'torrentio', name: 'Torrentio', url: 'https://torrentio.strem.fun/manifest.json', description: 'El catálogo torrent más amplio con audio latino, castellano, 4K HDR y Dolby', category: 'torrents', kind: 'stremio', logo: 'https://torrentio.strem.fun/images/logo_v1.png', recommendedRank: 2 },
-  { id: 'cuevana_pro', name: 'Cuevana Pro', url: 'https://raw.githubusercontent.com/xuper-plugin/kino-plugin-cuevanapro/HEAD/kino-plugin.json', description: 'Catálogo amplio de películas y series en español latino y subtitulado', category: 'directas', kind: 'kino-js', logo: 'https://raw.githubusercontent.com/xuper-plugin/kino-plugin-cuevanapro/HEAD/icon.png', recommendedRank: 3 },
-  { id: 'framextv_plus', name: 'FrameXTV +', url: 'https://raw.githubusercontent.com/syberia1/frametv/HEAD/kino-plugin.json', description: 'Catálogo completo de FrameXTV en español latino, subtitulado y castellano', category: 'directas', kind: 'kino-js', logo: 'https://raw.githubusercontent.com/syberia1/frametv/HEAD/icon.png', recommendedRank: 4 },
-  { id: 'torrentsdb', name: 'TorrentsDB', url: 'https://torrentsdb.com/manifest.json', description: 'Fuentes torrent sin debrid, con proveedores y estrenos en varios idiomas', category: 'torrents', kind: 'stremio', logo: 'https://torrentsdb.com/icon.svg', recommendedRank: 5 },
-  { id: 'serieskao', name: 'SeriesKao', url: 'https://raw.githubusercontent.com/xuper-plugin/kino-plugin-serieskao/HEAD/kino-plugin.json', description: 'Series, anime, doramas y películas en español desde SeriesKao', category: 'directas', kind: 'kino-js', logo: 'https://raw.githubusercontent.com/xuper-plugin/kino-plugin-serieskao/HEAD/icon.png' },
-  { id: 'pelispanda', name: 'Pelispanda', url: 'https://raw.githubusercontent.com/baskettv23/Pelispanda/HEAD/kino-plugin.json', description: 'Películas, series y anime HD de Pelispanda en latino y castellano', category: 'directas', kind: 'kino-js', logo: 'https://raw.githubusercontent.com/baskettv23/Pelispanda/HEAD/icon.png' },
-  { id: 'animeav1', name: 'AnimeAV1', url: 'https://raw.githubusercontent.com/LifReizei/K-Av1/HEAD/kino-plugin.json', description: 'Anime en español latino y subtitulado en HD por enlace directo HLS', category: 'directas', kind: 'kino-js', logo: 'https://raw.githubusercontent.com/LifReizei/K-Av1/HEAD/icon.png' },
+  { id: 'fuentestv', name: 'FuentesTV', url: 'https://raw.githubusercontent.com/EdgarLeonArchuleta19/opentv-sources/main/fuentestv/kino-plugin.json', description: 'Películas y series en español latino, castellano y subtitulado en HD por enlace directo', category: 'directas', kind: 'kino-js', logo: 'https://raw.githubusercontent.com/EdgarLeonArchuleta19/opentv-sources/main/fuentestv/icon.png', recommendedRank: 1 },
+  { id: 'cuevana_pro', name: 'Cuevana Pro', url: 'https://raw.githubusercontent.com/xuper-plugin/kino-plugin-cuevanapro/HEAD/kino-plugin.json', description: 'Catálogo amplio de películas y series en español latino y subtitulado', category: 'directas', kind: 'kino-js', logo: 'https://raw.githubusercontent.com/xuper-plugin/kino-plugin-cuevanapro/HEAD/icon.png', recommendedRank: 2 },
+  { id: 'animestv', name: 'AnimesTV', url: ANIMESTV_URL, description: 'Anime en español latino y subtitulado en HD por enlace directo HLS', category: 'directas', kind: 'kino-js', logo: 'https://raw.githubusercontent.com/EdgarLeonArchuleta19/opentv-sources/main/animestv/icon.png', recommendedRank: 3 },
+  { id: 'torrentio', name: 'Torrentio', url: 'https://torrentio.strem.fun/manifest.json', description: 'El catálogo torrent más amplio con audio latino, castellano, 4K HDR y Dolby', category: 'torrents', kind: 'stremio', logo: 'https://torrentio.strem.fun/images/logo_v1.png', recommendedRank: 4 },
+  { id: 'peerflix_es', name: 'Peerflix ES', url: 'https://addon.peerflix.mov/language=es,en/manifest.json', description: 'Películas y series con audio en español latino y castellano primero', category: 'torrents', kind: 'stremio', logo: 'https://peerflix.mov/static/logo.png', recommendedRank: 5 },
+  { id: 'notorrent', name: 'NoTorrent', url: 'https://addon.notorrent2.workers.dev/manifest.json', description: 'Películas y series en español desde los catálogos de Netflix, Disney+, Max, Prime Video, Apple TV+ y más', category: 'directas', kind: 'stremio' },
+  { id: 'torrentsdb', name: 'TorrentsDB', url: 'https://torrentsdb.com/manifest.json', description: 'Fuentes torrent sin debrid, con proveedores y estrenos en varios idiomas', category: 'torrents', kind: 'stremio', logo: 'https://torrentsdb.com/icon.svg' },
   { id: 'area_documental', name: 'Área Documental', url: 'https://raw.githubusercontent.com/xuper-plugin/kino-plugin-areadocumental/HEAD/kino-plugin.json', description: 'Más de 2.000 documentales en español con capítulos y subtítulos', category: 'documentales', kind: 'kino-js', logo: 'https://raw.githubusercontent.com/xuper-plugin/kino-plugin-areadocumental/HEAD/icon.png' },
   { id: 'deepflix', name: 'DeepFlix', url: 'https://mg.homelabx.qzz.io/manifest.json', description: 'Fuente latina; actualmente no devuelve enlaces verificados', category: 'directas', kind: 'stremio' },
-  { id: 'peerflix_es', name: 'Peerflix ES', url: 'https://addon.peerflix.mov/language=es,en/manifest.json', description: 'Películas y series con audio en español latino y castellano primero', category: 'torrents', kind: 'stremio', logo: 'https://peerflix.mov/static/logo.png' },
   { id: 'torrentclaw', name: 'TorrentClaw', url: 'https://torrentclaw.com/api/stremio/manifest.json', description: 'Más de 30 fuentes de películas y series con audio en español e inglés', category: 'torrents', kind: 'stremio', logo: 'https://torrentclaw.com/icon-512.png' },
   { id: 'subtitles_website', name: 'Subtitles Website', url: 'https://subtitles.website/stremio/manifest.json', description: 'Más de 630.000 subtítulos en español y otros idiomas', category: 'subtitulos', kind: 'stremio' },
   ...PRESET_M3U_LISTS.map((m): CommunityPlugin => ({
@@ -267,7 +301,7 @@ export function parseCommunityCatalog(raw: unknown): CommunityPlugin[] {
     const name = typeof r.name === 'string' ? r.name.trim() : '';
     const url = isHttpsUrl(r.url) ? r.url.trim() : '';
     const kind = r.kind === 'stremio' || r.kind === 'kino-js' || r.kind === 'm3u' ? r.kind : null;
-    if (!id || !name || !url || !kind || seen.has(id)) continue;
+    if (!id || !name || !url || !kind || seen.has(id) || isRetiredPluginUrl(url) || isRetiredM3uUrl(url)) continue;
     seen.add(id);
     const entry: CommunityPlugin = {
       id,

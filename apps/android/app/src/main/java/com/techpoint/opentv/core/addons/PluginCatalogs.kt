@@ -99,18 +99,47 @@ object PluginCatalogs {
         return ""
     }
 
-    /** Ensures Cinemeta, Anime Kitsu and OpenSubtitles are always installed and enabled. */
+    private val RetiredPluginBases = setOf(
+        "https://raw.githubusercontent.com/xuper-plugin/kino-plugin-pelispedia/HEAD/kino-plugin.json",
+        "https://raw.githubusercontent.com/xuper-plugin/kino-plugin-cinehdplus/HEAD/kino-plugin.json",
+        "https://raw.githubusercontent.com/xuper-plugin/kino-plugin-sololatino/HEAD/kino-plugin.json",
+        "https://raw.githubusercontent.com/xuper-plugin/kino-plugin-serieskao/HEAD/kino-plugin.json",
+        "https://raw.githubusercontent.com/xuper-plugin/kino-plugin-animes-es/HEAD/kino-plugin.json",
+        "https://raw.githubusercontent.com/baskettv23/Pelispanda/HEAD/kino-plugin.json",
+        "https://raw.githubusercontent.com/syberia1/frametv/HEAD/kino-plugin.json",
+        "https://raw.githubusercontent.com/baskettv23/Framextv/HEAD/kino-plugin.json",
+        "https://cncverse.dpdns.org/manifest.json",
+        "https://pigamer37.alwaysdata.net/manifest.json",
+        "https://7a82163c306e-stremio-netflix-catalog-addon.baby-beamup.club/manifest.json",
+        "https://1fe84bc728af-imdb-catalogs.baby-beamup.club/manifest.json",
+    ).map { stremioBaseFromUrl(it) }.toSet()
+
+    fun isRetiredPluginUrl(url: String): Boolean {
+        val base = stremioBaseFromUrl(url)
+        return base.isNotEmpty() && base in RetiredPluginBases
+    }
+
+    private const val ANIMESTV_URL = "https://raw.githubusercontent.com/EdgarLeonArchuleta19/opentv-sources/main/animestv/kino-plugin.json"
+    private val OldAnimeAv1Base = stremioBaseFromUrl("https://raw.githubusercontent.com/LifReizei/K-Av1/HEAD/kino-plugin.json")
+    private val AnimesTvBase = stremioBaseFromUrl(ANIMESTV_URL)
+
+    /** Ensures Cinemeta, Anime Kitsu and OpenSubtitles are always installed and enabled, while pruning retired sources. */
     fun seedBuiltins(current: List<InstalledPlugin>): List<InstalledPlugin> {
         val builtinByBase = BuiltinPlugins.associateBy { stremioBaseFromUrl(it.url) }
-        val list = current.toMutableList()
+        val list = current.filterNot { isRetiredPluginUrl(it.url) }.toMutableList()
         for (i in list.indices) {
-            val b = builtinByBase[stremioBaseFromUrl(list[i].url)]
+            val base = stremioBaseFromUrl(list[i].url)
+            val b = builtinByBase[base]
             if (b != null) {
                 list[i] = list[i].copy(
                     builtin = true,
                     disabled = false,
                     logo = list[i].logo.ifBlank { b.logo },
                 )
+            } else if (base == OldAnimeAv1Base) {
+                list[i] = list[i].copy(url = ANIMESTV_URL, baseUrl = AnimesTvBase, name = "AnimesTV")
+            } else if (base == AnimesTvBase && list[i].name != "AnimesTV") {
+                list[i] = list[i].copy(name = "AnimesTV")
             }
         }
         val existingBases = list.map { stremioBaseFromUrl(it.url) }.toMutableSet()
@@ -172,29 +201,30 @@ object PluginCatalogs {
         "https://iptv-org.github.io/iptv/categories/movies.m3u",
         "https://raw.githubusercontent.com/BuddyChewChew/app-m3u-generator/main/playlists/plex_mx.m3u",
         "https://raw.githubusercontent.com/BuddyChewChew/app-m3u-generator/main/playlists/plutotv_ar.m3u",
-        "https://raw.githubusercontent.com/BuddyChewChew/app-m3u-generator/main/playlists/samsungtvplus_es.m3u",
-        "https://raw.githubusercontent.com/BuddyChewChew/app-m3u-generator/main/playlists/plutotv_es.m3u",
+        "https://raw.githubusercontent.com/buddychewchew/app-m3u-generator/main/playlists/samsungtvplus_es.m3u",
+        "https://raw.githubusercontent.com/buddychewchew/app-m3u-generator/main/playlists/plutotv_es.m3u",
+        "https://raw.githubusercontent.com/free-tv/iptv/master/playlist.m3u8",
+        "https://www.tdtchannels.com/lists/tv.m3u8",
     )
 
     fun isRetiredM3uUrl(url: String): Boolean = url.trim().lowercase() in RetiredM3uUrls
 
     val PresetM3uLists: List<M3uPlaylist> = listOf(
+        M3uPlaylist("pluto_mx", "Pluto TV México y Latam", "https://raw.githubusercontent.com/BuddyChewChew/app-m3u-generator/main/playlists/plutotv_mx.m3u", "200+ canales gratis en español: cine, series, anime, deportes e infantil"),
         M3uPlaylist("free_sports_world", "Deportes del Mundo", "https://raw.githubusercontent.com/freecasthub/public-iptv/main/sports.m3u", "Fuentes deportivas oficiales: FIFA+, Red Bull TV, Motorsport.tv, Teledeporte, Esport3 y L’Équipe"),
         M3uPlaylist("official_news_world", "Noticias Oficiales del Mundo", "https://raw.githubusercontent.com/freecasthub/public-iptv/main/news.m3u", "HLS oficial: DW Español, France 24, BBC, ABC News Live, Al Jazeera, NHK World y Euronews"),
         M3uPlaylist("official_channels_world", "Emisoras Oficiales del Mundo", "https://raw.githubusercontent.com/freecasthub/public-iptv/main/playlist.m3u", "Canales públicos y legales verificados: noticias, deportes, cultura, educación y meteorología"),
-        M3uPlaylist("free_tv_curated", "TV Gratis Curada", "https://raw.githubusercontent.com/Free-TV/IPTV/master/playlist.m3u8", "Selección HD de canales públicos y FAST: Pluto TV, Plex, Roku, Samsung TV Plus y YouTube"),
-        M3uPlaylist("pluto_mx", "Pluto TV México y Latam", "https://raw.githubusercontent.com/BuddyChewChew/app-m3u-generator/main/playlists/plutotv_mx.m3u", "200+ canales gratis en español: cine, series, anime, deportes e infantil"),
-        M3uPlaylist("es_tdt", "TDTChannels España (Oficial)", "https://www.tdtchannels.com/lists/tv.m3u8", "Canales abiertos verificados con guía de programación"),
     )
 
     val CommunityCatalog: List<CommunityPlugin> = listOf(
         CommunityPlugin(
-            id = "notorrent",
-            name = "NoTorrent",
-            url = "https://addon.notorrent2.workers.dev/manifest.json",
-            description = "Películas y series en español desde los catálogos de Netflix, Disney+, Max, Prime Video, Apple TV+ y más",
+            id = "fuentestv",
+            name = "FuentesTV",
+            url = "https://raw.githubusercontent.com/EdgarLeonArchuleta19/opentv-sources/main/fuentestv/kino-plugin.json",
+            description = "Películas y series en español latino, castellano y subtitulado en HD por enlace directo",
             category = "directas",
-            kind = "stremio",
+            kind = "kino-js",
+            logo = "https://raw.githubusercontent.com/EdgarLeonArchuleta19/opentv-sources/main/fuentestv/icon.png",
             tvEssential = true,
             recommendedRankTv = 1,
             recommendedRankPhone = 1,
@@ -212,13 +242,13 @@ object PluginCatalogs {
             recommendedRankPhone = 2,
         ),
         CommunityPlugin(
-            id = "framextv_plus",
-            name = "FrameXTV +",
-            url = "https://raw.githubusercontent.com/syberia1/frametv/HEAD/kino-plugin.json",
-            description = "Catálogo completo de FrameXTV en español latino, subtitulado y castellano",
+            id = "animestv",
+            name = "AnimesTV",
+            url = ANIMESTV_URL,
+            description = "Anime en español latino y subtitulado en HD por enlace directo HLS",
             category = "directas",
             kind = "kino-js",
-            logo = "https://raw.githubusercontent.com/syberia1/frametv/HEAD/icon.png",
+            logo = "https://raw.githubusercontent.com/EdgarLeonArchuleta19/opentv-sources/main/animestv/icon.png",
             tvEssential = true,
             recommendedRankTv = 3,
             recommendedRankPhone = 3,
@@ -236,33 +266,24 @@ object PluginCatalogs {
             recommendedRankPhone = 4,
         ),
         CommunityPlugin(
-            id = "serieskao",
-            name = "SeriesKao",
-            url = "https://raw.githubusercontent.com/xuper-plugin/kino-plugin-serieskao/HEAD/kino-plugin.json",
-            description = "Series, anime, doramas y películas en español desde SeriesKao",
-            category = "directas",
-            kind = "kino-js",
-            logo = "https://raw.githubusercontent.com/xuper-plugin/kino-plugin-serieskao/HEAD/icon.png",
+            id = "peerflix_es",
+            name = "Peerflix ES",
+            url = "https://addon.peerflix.mov/language=es,en/manifest.json",
+            description = "Películas y series con audio en español latino y castellano primero",
+            category = "torrents",
+            kind = "stremio",
+            logo = "https://peerflix.mov/static/logo.png",
             tvEssential = true,
             recommendedRankTv = 5,
+            recommendedRankPhone = 5,
         ),
         CommunityPlugin(
-            id = "pelispanda",
-            name = "Pelispanda",
-            url = "https://raw.githubusercontent.com/baskettv23/Pelispanda/HEAD/kino-plugin.json",
-            description = "Películas, series y anime HD de Pelispanda en latino y castellano",
+            id = "notorrent",
+            name = "NoTorrent",
+            url = "https://addon.notorrent2.workers.dev/manifest.json",
+            description = "Películas y series en español desde los catálogos de Netflix, Disney+, Max, Prime Video, Apple TV+ y más",
             category = "directas",
-            kind = "kino-js",
-            logo = "https://raw.githubusercontent.com/baskettv23/Pelispanda/HEAD/icon.png",
-        ),
-        CommunityPlugin(
-            id = "animeav1",
-            name = "AnimeAV1",
-            url = "https://raw.githubusercontent.com/LifReizei/K-Av1/HEAD/kino-plugin.json",
-            description = "Anime en español latino y subtitulado en HD por enlace directo HLS",
-            category = "directas",
-            kind = "kino-js",
-            logo = "https://raw.githubusercontent.com/LifReizei/K-Av1/HEAD/icon.png",
+            kind = "stremio",
             tvEssential = true,
         ),
         CommunityPlugin(
@@ -289,17 +310,6 @@ object PluginCatalogs {
             description = "Fuentes torrent sin debrid, con proveedores y estrenos en varios idiomas",
             category = "torrents",
             kind = "stremio",
-            tvEssential = true,
-            recommendedRankPhone = 5,
-        ),
-        CommunityPlugin(
-            id = "peerflix_es",
-            name = "Peerflix ES",
-            url = "https://addon.peerflix.mov/language=es,en/manifest.json",
-            description = "Películas y series con audio en español latino y castellano primero",
-            category = "torrents",
-            kind = "stremio",
-            logo = "https://peerflix.mov/static/logo.png",
             tvEssential = true,
         ),
         CommunityPlugin(
@@ -389,6 +399,7 @@ object PluginCatalogs {
             val url = (o["url"] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
             val kind = (o["kind"] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
             if (id.isEmpty() || name.isEmpty() || !isHttps(url)) continue
+            if (isRetiredPluginUrl(url) || isRetiredM3uUrl(url)) continue
             if (kind != "stremio" && kind != "kino-js" && kind != "m3u") continue
             if (!seen.add(id)) continue
             val desc = (o["description"] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()

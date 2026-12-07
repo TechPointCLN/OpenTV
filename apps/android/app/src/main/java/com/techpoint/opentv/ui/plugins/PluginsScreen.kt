@@ -331,8 +331,9 @@ fun PluginsPanel(
                 inspect.onSuccess { r ->
                     when (r) {
                         is PluginInspectResult.Plugin -> {
-                            onInstallPlugin(r.plugin)
-                            onShowToast("Se agregó ${r.plugin.name}")
+                            val pluginToSave = if (customName.isNotBlank()) r.plugin.copy(name = customName.trim()) else r.plugin
+                            onInstallPlugin(pluginToSave)
+                            onShowToast("Se agregó ${pluginToSave.name}")
                             handled = true
                         }
                         is PluginInspectResult.Collection -> {

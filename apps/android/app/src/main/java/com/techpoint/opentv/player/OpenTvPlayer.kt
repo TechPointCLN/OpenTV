@@ -187,11 +187,11 @@ class OpenTvPlayer(
 
     // "Ajustes → Reproducción" language preferences (ISO 639-1), applied to every new player.
     private var preferredAudioLang = "es"
-    private var preferredTextLang: String? = "es"
+    private var preferredTextLang: String? = null
 
     /**
      * Preferred audio/subtitle languages for multi-track files (user overrides still win).
-     * [text] = null: no subtitle track is picked automatically (only forced ones).
+     * [text] = null: subtitles stay off by default until the viewer picks one.
      */
     fun setLanguagePreferences(audio: String, text: String?) {
         if (audio == preferredAudioLang && text == preferredTextLang) return
@@ -204,6 +204,7 @@ class OpenTvPlayer(
         p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
             .setPreferredAudioLanguage(preferredAudioLang)
             .setPreferredTextLanguage(preferredTextLang)
+            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, preferredTextLang == null)
             .build()
     }
 
