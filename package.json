@@ -1,7 +1,7 @@
 {
   "name": "opentv",
   "productName": "OpenTV",
-  "version": "3.0.2",
+  "version": "3.0.3",
   "description": "OpenTV v2 — Tauri v2 + React/TS (PC) + Kotlin nativo (Android y TV) + Núcleo unificado Rust",
   "author": "TECHPOINT Software™",
   "license": "SEE LICENSE IN LICENSE",

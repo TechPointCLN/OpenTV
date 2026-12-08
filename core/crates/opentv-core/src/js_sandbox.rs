@@ -1483,8 +1483,8 @@ mod tests {
         let dns = Dnsx::new();
         let http = reqwest::Client::new();
         for (id, base, query) in [
-            ("animestv", "https://raw.githubusercontent.com/EdgarLeonArchuleta19/opentv-sources/main/animestv", "Ataque a los titanes"),
-            ("fuentestv", "https://raw.githubusercontent.com/EdgarLeonArchuleta19/opentv-sources/main/fuentestv", "Inception"),
+            ("animestv", "https://raw.githubusercontent.com/TechPointCLN/opentv-sources/main/animestv", "Ataque a los titanes"),
+            ("fuentestv", "https://raw.githubusercontent.com/TechPointCLN/opentv-sources/main/fuentestv", "Inception"),
         ] {
             let t0 = std::time::Instant::now();
             let Ok(m_resp) = http.get(format!("{base}/kino-plugin.json")).send().await else {

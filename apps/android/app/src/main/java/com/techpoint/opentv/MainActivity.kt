@@ -932,7 +932,10 @@ private fun OpenTvRootScreen(
                     pendingInstallUrl = pendingInstallUrl,
                     onConsumePendingInstall = onConsumePendingInstall,
                     onInstallPlugin = { app.store.upsertPlugin(it) },
-                    onRemovePlugin = { app.store.removePlugin(it) },
+                    onRemovePlugin = {
+                        app.jsPlugins.forgetPluginUrl(it)
+                        app.store.removePlugin(it)
+                    },
                     onSetAllowLan = { url, allow -> app.store.setPluginAllowLan(url, allow) },
                     onAddM3u = { app.store.addM3uPlaylist(it) },
                     onSetM3uEnabled = { u, enabled -> app.store.setM3uEnabled(u, enabled) },
@@ -942,6 +945,10 @@ private fun OpenTvRootScreen(
                     onBack = { pop() },
                     onSetPluginDisabled = { u, d -> app.store.setPluginDisabled(u, d) },
                     onMovePlugin = { u, delta -> app.store.movePlugin(u, delta) },
+                    onRefreshSources = {
+                        app.jsPlugins.clearAllCachedCode()
+                        com.techpoint.opentv.core.ranking.SourceIntelligence.clearSourceCache()
+                    },
                 )
             }
 
@@ -982,7 +989,10 @@ private fun OpenTvRootScreen(
                     pendingInstallUrl = pendingInstallUrl,
                     onConsumePendingInstall = onConsumePendingInstall,
                     onInstallPlugin = { app.store.upsertPlugin(it) },
-                    onRemovePlugin = { app.store.removePlugin(it) },
+                    onRemovePlugin = {
+                        app.jsPlugins.forgetPluginUrl(it)
+                        app.store.removePlugin(it)
+                    },
                     onSetAllowLan = { u, a -> app.store.setPluginAllowLan(u, a) },
                     onAddM3u = { app.store.addM3uPlaylist(it) },
                     onSetM3uEnabled = { u, enabled -> app.store.setM3uEnabled(u, enabled) },
@@ -990,6 +1000,10 @@ private fun OpenTvRootScreen(
                     onUpdateSourcePrefs = { app.store.updateSourcePrefs(it) },
                     onSetPluginDisabled = { u, d -> app.store.setPluginDisabled(u, d) },
                     onMovePlugin = { u, delta -> app.store.movePlugin(u, delta) },
+                    onRefreshSources = {
+                        app.jsPlugins.clearAllCachedCode()
+                        com.techpoint.opentv.core.ranking.SourceIntelligence.clearSourceCache()
+                    },
                     onOpenProfilePicker = { push(AppRoute.Profiles) },
                     onRemoveFromMyList = { app.store.toggleMyList(it) },
                     onRemoveFavorite = { app.store.toggleFavorite(it) },

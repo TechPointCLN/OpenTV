@@ -1058,6 +1058,26 @@ export class IsolatedJsPluginRunner {
     this.contexts.delete(key);
     this.jars.delete(key);
   }
+
+  /** Drops cached source code + live sandbox for a removed plugin URL so reinstalling downloads fresh code. */
+  forgetPluginUrl(url: string): void {
+    const base = String(url || '')
+      .trim()
+      .replace(/\/(kino-plugin|manifest)\.json(\?.*)?$/i, '')
+      .replace(/\/+$/, '');
+    if (!base) return;
+    this.forgetSource(base);
+    for (const [key, ctx] of Array.from(this.contexts.entries())) {
+      if (ctx.base === base) this.unload(key);
+    }
+  }
+
+  /** Clears all cached JS plugin code (memory + IndexedDB) and reloads active sandboxes on next call. */
+  clearAllCachedCode(): void {
+    for (const key of Array.from(this.loaded.keys())) this.unload(key);
+    this.codeCache.clear();
+    if (this.codeStore?.clear) void this.codeStore.clear().catch(() => {});
+  }
 }
 
 /** Enabled kino JS plugins that will be queried for streams. */

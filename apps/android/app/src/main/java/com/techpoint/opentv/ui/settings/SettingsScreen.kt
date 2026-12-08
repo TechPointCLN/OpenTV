@@ -188,6 +188,7 @@ fun SettingsScreen(
     onUpdateSourcePrefs: ((SourcePrefs) -> SourcePrefs) -> Unit = {},
     onSetPluginDisabled: ((String, Boolean) -> Unit)? = null,
     onMovePlugin: ((String, Int) -> Unit)? = null,
+    onRefreshSources: (() -> Unit)? = null,
     onOpenProfilePicker: (() -> Unit)? = null,
     onPlayLocalVideo: (uri: String, title: String) -> Unit = { _, _ -> },
     onClearCache: (() -> Unit)? = null,
@@ -336,6 +337,7 @@ fun SettingsScreen(
                 onConsumePendingInstall = onConsumePendingInstall,
                 onSetPluginDisabled = onSetPluginDisabled,
                 onMovePlugin = onMovePlugin,
+                onRefreshSources = onRefreshSources,
             )
         } else {
             SettingsDetailPanel(
@@ -1201,6 +1203,11 @@ private fun SettingsDetailPanel(
             item(key = "credits") {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(top = 16.dp)) {
                     Text("TECHPOINT Software™ · © 2026", color = SetColors.Text, fontSize = tsp(13.5f), fontWeight = FontWeight.SemiBold)
+                    Text(
+                        "OpenTV es 100 % gratis y software libre (código abierto), sin anuncios ni suscripciones.",
+                        color = SetColors.Text.copy(alpha = 0.78f),
+                        fontSize = tsp(12.5f),
+                    )
                     Text(
                         "Datos de catálogo por TMDB (no avalado ni certificado por TMDB).",
                         color = SetColors.Text50,

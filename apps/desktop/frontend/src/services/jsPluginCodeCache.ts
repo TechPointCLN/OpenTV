@@ -36,6 +36,7 @@ export interface PluginCodeStore {
   get(base: string): Promise<PersistedPluginSource | null>;
   put(record: PersistedPluginSource): Promise<void>;
   remove(base: string): Promise<void>;
+  clear?(): Promise<void>;
 }
 
 /** The manifest's entry script, or `plugin.js` when missing or unsafe. */
@@ -212,6 +213,16 @@ export class IndexedDbPluginCodeStore implements PluginCodeStore {
       const db = await this.open();
       if (!db) return;
       await promisify(db.transaction(DB_STORE, 'readwrite').objectStore(DB_STORE).delete(base));
+    } catch {
+      /* ignore */
+    }
+  }
+
+  async clear(): Promise<void> {
+    try {
+      const db = await this.open();
+      if (!db) return;
+      await promisify(db.transaction(DB_STORE, 'readwrite').objectStore(DB_STORE).clear());
     } catch {
       /* ignore */
     }

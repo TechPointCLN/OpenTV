@@ -37,6 +37,7 @@ import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.PowerOff
 import androidx.compose.material.icons.rounded.PowerSettingsNew
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.CircularProgressIndicator
@@ -116,6 +117,7 @@ fun PluginsScreen(
     onBack: () -> Unit,
     onSetPluginDisabled: ((String, Boolean) -> Unit)? = null,
     onMovePlugin: ((String, Int) -> Unit)? = null,
+    onRefreshSources: (() -> Unit)? = null,
 ) {
     val ui = LocalOpenTvUi.current
     Column(
@@ -151,6 +153,7 @@ fun PluginsScreen(
             onConsumePendingInstall = onConsumePendingInstall,
             onSetPluginDisabled = onSetPluginDisabled,
             onMovePlugin = onMovePlugin,
+            onRefreshSources = onRefreshSources,
         )
     }
 }
@@ -231,6 +234,7 @@ fun PluginsPanel(
     onConsumePendingInstall: () -> Unit = {},
     onSetPluginDisabled: ((String, Boolean) -> Unit)? = null,
     onMovePlugin: ((String, Int) -> Unit)? = null,
+    onRefreshSources: (() -> Unit)? = null,
 ) {
     val ui = LocalOpenTvUi.current
     val scope = rememberCoroutineScope()
@@ -401,6 +405,7 @@ fun PluginsPanel(
     val lists = remember(m3uPlaylists) { m3uPlaylists.distinctBy { it.url } }
 
     var remoteCommunity by remember { mutableStateOf(PluginCatalogs.cachedCommunityOrDefault()) }
+    var refreshing by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         remoteCommunity = PluginCatalogs.loadCommunityCatalog()
     }
@@ -533,6 +538,31 @@ fun PluginsPanel(
                     onSelect = { tab = it },
                 )
                 Spacer(Modifier.weight(1f))
+                SetButton(
+                    text = if (refreshing) "Actualizando…" else "Actualizar",
+                    onClick = {
+                        if (!refreshing) {
+                            refreshing = true
+                            scope.launch {
+                                try {
+                                    onRefreshSources?.invoke()
+                                    remoteCommunity = PluginCatalogs.loadCommunityCatalog(force = true)
+                                    onShowToast("Catálogo y fuentes actualizados")
+                                } catch (_: Exception) {
+                                    onShowToast("No se pudo actualizar el catálogo")
+                                } finally {
+                                    refreshing = false
+                                }
+                            }
+                        }
+                    },
+                    primary = false,
+                    icon = Icons.Rounded.Refresh,
+                    height = 34.dp,
+                    radius = 10.dp,
+                    fontSize = 10.5f,
+                )
+                Spacer(Modifier.width(8.dp))
                 SetButton(
                     text = "Agregar fuente",
                     onClick = { installDialogOpen = true },

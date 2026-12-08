@@ -956,7 +956,7 @@ private fun EpisodeRowCard(
                 url = episode.thumbnail,
                 fallbackUrl = fallbackThumb,
                 label = "T${episode.season} · E${episode.number}",
-                targetWidthPx = 320,
+                targetWidthPx = 560,
                 modifier = Modifier.fillMaxSize(),
             )
             if (badge.isNotEmpty()) ResumeBadge(badge, Modifier.align(Alignment.TopStart).padding(5.dp))

@@ -1220,7 +1220,7 @@ pub fn map_episodes(season: u32, data: &Value) -> Vec<Value> {
             let still = e["still_path"]
                 .as_str()
                 .filter(|p| !p.is_empty())
-                .map(|p| format!("https://image.tmdb.org/t/p/w300{p}"))
+                .map(|p| format!("https://image.tmdb.org/t/p/w780{p}"))
                 .unwrap_or_default();
             Some(json!({
                 "season": e["season_number"].as_u64().unwrap_or(season as u64),
@@ -1757,7 +1757,7 @@ mod tests {
         let eps = map_episodes(2, &data);
         assert_eq!(eps.len(), 2);
         assert_eq!(eps[0], json!({ "season": 2, "number": 1, "title": "El norte no olvida", "overview": "Resumen",
-            "still": "https://image.tmdb.org/t/p/w300/s.jpg", "airDate": "2012-04-01", "runtime": 53 }));
+            "still": "https://image.tmdb.org/t/p/w780/s.jpg", "airDate": "2012-04-01", "runtime": 53 }));
         assert_eq!(eps[1]["season"], 2);
         assert_eq!(eps[1]["still"], "");
         assert_eq!(eps[1]["runtime"], 0);

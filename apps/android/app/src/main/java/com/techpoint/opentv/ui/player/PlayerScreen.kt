@@ -1810,12 +1810,13 @@ private fun PlayerLoadingScreen(
 ) {
     val ui = LocalOpenTvUi.current
     Box(Modifier.fillMaxSize().background(Color.Black)) {
-        val art = item.backdrop.ifBlank { item.poster }
+        val rawArt = item.backdrop.ifBlank { item.poster }
+        val art = rawArt.replace(Regex("^(https://image\\.tmdb\\.org/t/p/)w\\d+/", RegexOption.IGNORE_CASE), "$1w1280/")
         if (art.isNotBlank()) {
             OpenTvImage(
                 url = art,
                 contentDescription = null,
-                targetWidthPx = if (ui.isLowSpec) 640 else 960,
+                targetWidthPx = if (ui.isLowSpec) 1600 else 1920,
                 modifier = Modifier.fillMaxSize(),
             )
             Box(

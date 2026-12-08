@@ -472,7 +472,11 @@ export const PlayerScreen: React.FC<PlayerScreenProps> = ({
   const nextEpisode = useMemo(() => nextEpisodeAfter(allEpisodes, episode), [allEpisodes, episode]);
 
   const titleHeading = episode ? `${item.title} · T${episode.season} E${episode.number}` : item.title;
-  const loadingArt = useMemo(() => resizedImageUrl(item.backdrop || item.poster, 1280), [item.backdrop, item.poster]);
+  const loadingArt = useMemo(() => {
+    const raw = item.backdrop || item.poster || '';
+    const hd = raw.replace(/^(https:\/\/image\.tmdb\.org\/t\/p\/)w\d+\//i, '$1w1280/');
+    return resizedImageUrl(hd, 1280);
+  }, [item.backdrop, item.poster]);
 
   // Windows media overlay (WebView2 feeds it from the page's media session): show the
   // title, "OpenTV" and the poster instead of an empty card. Its top line (the page

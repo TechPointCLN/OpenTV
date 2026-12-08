@@ -55,7 +55,7 @@ object SourceIntelligence {
     )
 
     private const val REMOTE_HINTS_URL =
-        "https://raw.githubusercontent.com/TechPointCLN/OpenTV/main/config/source-health.json"
+        "https://raw.githubusercontent.com/TechPointCLN/opentv-sources/main/source-health.json"
     private const val REMOTE_HINTS_TTL_MS = 6L * 60L * 60_000L
 
     private val cooldownStepsMs = longArrayOf(

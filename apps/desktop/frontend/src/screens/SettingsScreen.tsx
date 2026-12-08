@@ -1412,6 +1412,9 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
 
               <div className="space-y-1.5 text-[14.5px] text-fg/55 light:text-muted">
                 <div className="text-[16px] font-semibold text-fg/85">TECHPOINT Software™ · © 2026</div>
+                <div className="text-[14.5px] text-fg/75 light:text-fg/80">
+                  OpenTV es 100 % gratis y software libre (código abierto), sin anuncios ni suscripciones.
+                </div>
                 <div>Datos de catálogo por TMDB (no avalado ni certificado por TMDB).</div>
               </div>
             </div>

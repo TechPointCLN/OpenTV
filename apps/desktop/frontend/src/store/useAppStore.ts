@@ -12,11 +12,13 @@ import type {
   WatchProgress,
 } from '../types/models';
 import { PRESET_M3U_LISTS, isBuiltinUrl, isRetiredM3uUrl, seedBuiltinPlugins, stremioBaseFromUrl } from '../services/catalogs';
+import { jsPluginRunner } from '../services/jsPlugins';
 import { clearSourceSearchCache } from '../services/sourceSearch';
 import { desktopApi } from '../services/tauri';
 import { withThemeDefault } from '../services/theme';
 
 const STORAGE_KEY = 'opentv_v2_state';
+const SOURCES_RESET_V303_KEY = 'opentv_sources_reset_v303';
 
 interface PersistedState {
   version: number;
@@ -132,13 +134,32 @@ function loadInitialState(): PersistedState {
       for (const [k, v] of Object.entries(parsed.profileData || {})) {
         profileData[k] = normalizeBucket(v);
       }
-      return {
+      // One-time v3.0.3 sources reset: wipe legacy user sources so users reinstall cleanly from TechPointCLN/opentv-sources.
+      let resetDone = false;
+      try {
+        resetDone = localStorage.getItem(SOURCES_RESET_V303_KEY) === '1';
+      } catch {
+        resetDone = true;
+      }
+      const nextPlugins = resetDone
+        ? seedBuiltinPlugins(Array.isArray(parsed.plugins) ? parsed.plugins : [])
+        : seedBuiltinPlugins([]);
+      if (!resetDone) {
+        try {
+          localStorage.setItem(SOURCES_RESET_V303_KEY, '1');
+          localStorage.removeItem('opentv_community_catalog_v1');
+        } catch {
+          /* ignore */
+        }
+        jsPluginRunner.clearAllCachedCode();
+      }
+      const loaded: PersistedState = {
         ...base,
         ...parsed,
         profiles,
         activeProfileId,
         profileData,
-        plugins: seedBuiltinPlugins(Array.isArray(parsed.plugins) ? parsed.plugins : []),
+        plugins: nextPlugins,
         m3uPlaylists: Array.isArray(parsed.m3uPlaylists)
           ? parsed.m3uPlaylists.filter((p) => p && typeof p.url === 'string' && !isRetiredM3uUrl(p.url))
           : base.m3uPlaylists,
@@ -153,6 +174,14 @@ function loadInitialState(): PersistedState {
           ? parsed.localFolders.filter((d): d is string => typeof d === 'string' && d.trim().length > 0).slice(0, 20)
           : [],
       };
+      if (!resetDone) {
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(loaded));
+        } catch {
+          /* ignore */
+        }
+      }
+      return loaded;
     }
 
     // Seamless one-time migration of legacy v1 storage keys
@@ -501,6 +530,7 @@ export const useAppStore = create<AppStore>((set, get) => {
     removePlugin: (url) => {
       if (isBuiltinUrl(url)) return;
       const base = stremioBaseFromUrl(url);
+      jsPluginRunner.forgetPluginUrl(url);
       clearSourceSearchCache();
       updateAndSave((s) => ({
         ...s,

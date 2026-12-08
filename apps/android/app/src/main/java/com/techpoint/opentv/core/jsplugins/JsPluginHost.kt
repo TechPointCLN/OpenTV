@@ -443,6 +443,22 @@ class JsPluginHost(
         withContext(Dispatchers.IO) { diskCache.remove(base) }
     }
 
+    /** Public helper called when a user removes a source so reinstalling downloads fresh code. */
+    fun forgetPluginUrl(url: String) {
+        val base = url.trim()
+            .replace(Regex("/(kino-plugin|manifest)\\.json(\\?.*)?$", RegexOption.IGNORE_CASE), "")
+            .trimEnd('/')
+        if (base.isEmpty()) return
+        codeCache.remove(base)
+        scope.launch(Dispatchers.IO) { diskCache.remove(base) }
+    }
+
+    /** Clears all cached JS plugin code (memory + disk) so next call downloads fresh sources. */
+    fun clearAllCachedCode() {
+        codeCache.clear()
+        scope.launch(Dispatchers.IO) { diskCache.clear() }
+    }
+
     /** One deduplicated download of [base] owned by the host scope (outlives a cancelled caller). */
     private fun downloadSource(base: String, allowLan: Boolean, known: SourceEntry?): Deferred<SourceEntry> {
         sourceInflight[base]?.let { return it }

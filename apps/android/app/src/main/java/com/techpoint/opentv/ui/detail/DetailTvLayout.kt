@@ -1233,7 +1233,7 @@ private fun TvEpisodeCard(
                 url = episode.thumbnail,
                 fallbackUrl = fallbackThumb,
                 label = "T${episode.season} · E${episode.number}",
-                targetWidthPx = 400,
+                targetWidthPx = 800,
                 modifier = Modifier.fillMaxSize(),
             )
             val epVignette = remember {

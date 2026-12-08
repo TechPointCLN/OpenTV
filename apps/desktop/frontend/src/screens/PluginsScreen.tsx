@@ -7,6 +7,7 @@ import {
   Plus,
   Power,
   PowerOff,
+  RefreshCw,
   Search,
   Settings2,
   Shield,
@@ -22,6 +23,8 @@ import {
   stremioBaseFromUrl,
 } from '../services/catalogs';
 import { inspectPlugin } from '../services/stremio';
+import { jsPluginRunner } from '../services/jsPlugins';
+import { clearSourceSearchCache } from '../services/sourceSearch';
 import { desktopApi } from '../services/tauri';
 import { PluginIcon } from '../components/PluginIcon';
 
@@ -120,6 +123,23 @@ export const PluginsScreen: React.FC<PluginsScreenProps> = ({
       alive = false;
     };
   }, []);
+
+  const [refreshing, setRefreshing] = useState(false);
+  const handleRefreshSources = async () => {
+    if (refreshing) return;
+    setRefreshing(true);
+    try {
+      jsPluginRunner.clearAllCachedCode();
+      clearSourceSearchCache();
+      const fresh = await loadCommunityCatalog(true);
+      setCommunityCatalog(fresh);
+      onToast('Catálogo y fuentes actualizados');
+    } catch {
+      onToast('No se pudo actualizar el catálogo');
+    } finally {
+      setRefreshing(false);
+    }
+  };
 
   const communityList = useMemo(() => {
     const ql = search.trim().toLowerCase();
@@ -538,15 +558,27 @@ export const PluginsScreen: React.FC<PluginsScreenProps> = ({
             </button>
           </div>
 
-          <button
-            type="button"
-            onClick={() => setAddOpen(true)}
-            style={{ backgroundColor: 'var(--ot-accent)', color: 'var(--ot-accent-ink)' }}
-            className="flex h-11 items-center gap-2 rounded-[14px] px-5 text-[14px] font-bold transition hover:brightness-90 cursor-pointer"
-          >
-            <Plus className="h-4 w-4" />
-            <span>Agregar fuente</span>
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => void handleRefreshSources()}
+              disabled={refreshing}
+              title="Recargar catálogo y actualizar fuentes"
+              className="flex h-11 items-center gap-2 rounded-[14px] border border-fg/15 bg-fg/[0.06] px-4 text-[14px] font-semibold text-fg transition hover:bg-fg/15 disabled:opacity-50 cursor-pointer"
+            >
+              <RefreshCw className={`h-4 w-4 ${refreshing ? 'animate-spin' : ''}`} />
+              <span>Actualizar</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setAddOpen(true)}
+              style={{ backgroundColor: 'var(--ot-accent)', color: 'var(--ot-accent-ink)' }}
+              className="flex h-11 items-center gap-2 rounded-[14px] px-5 text-[14px] font-bold transition hover:brightness-90 cursor-pointer"
+            >
+              <Plus className="h-4 w-4" />
+              <span>Agregar fuente</span>
+            </button>
+          </div>
         </div>
 
         {tab === 'mine' ? (

@@ -73,6 +73,9 @@ class OpenTvApp : Application(), SingletonImageLoader.Factory {
         stremio = StremioClient()
         catalogs = CatalogRepository(stremio, cacheDir)
         jsPlugins = JsPluginHost(this, isLowSpec)
+        if (store.didResetSourcesV303) {
+            jsPlugins.clearAllCachedCode()
+        }
         liveRepo = LiveTvRepository(jsPlugins)
         player = OpenTvPlayer(this, isLowSpec)
 

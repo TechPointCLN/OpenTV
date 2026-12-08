@@ -66,6 +66,7 @@ data class PersistedAppState(
     val parentalLocked: Boolean = false,
     val requiredLatestVersion: String = "",
     val requiredLatestNotes: String = "",
+    val sourcesResetV303: Boolean = false,
 )
 
 /**
@@ -80,6 +81,9 @@ class AppStore(context: Context) {
         encodeDefaults = true
         prettyPrint = false
     }
+
+    var didResetSourcesV303: Boolean = false
+        private set
 
     private val _state = MutableStateFlow(loadInitial())
     val state: StateFlow<PersistedAppState> = _state.asStateFlow()
@@ -103,8 +107,16 @@ class AppStore(context: Context) {
 
         val base = parsed ?: PersistedAppState(
             m3uPlaylists = listOf(PluginCatalogs.PresetM3uLists.first { it.id == "pluto_mx" }),
+            sourcesResetV303 = true,
         )
-        val seededPlugins = PluginCatalogs.seedBuiltins(base.plugins)
+        // One-time v3.0.3 sources reset: wipe legacy user sources so users reinstall cleanly from TechPointCLN/opentv-sources.
+        val needsReset = !base.sourcesResetV303
+        if (needsReset) didResetSourcesV303 = true
+        val seededPlugins = if (needsReset) {
+            PluginCatalogs.seedBuiltins(emptyList())
+        } else {
+            PluginCatalogs.seedBuiltins(base.plugins)
+        }
         // Legacy profiles (no avatar index): same fallback as PC (1st → 0, 2nd → 2, else position).
         val safeProfiles = base.profiles.ifEmpty { PersistedAppState().profiles }.mapIndexed { i, p ->
             if (p.avatarIndex >= 0) p
@@ -118,14 +130,17 @@ class AppStore(context: Context) {
         }
         val safeActive = if (safeProfiles.any { it.id == base.activeProfileId }) base.activeProfileId else safeProfiles.first().id
         val stillOutdated = AppUpdatePolicy.isOutdated(BuildConfig.VERSION_NAME, base.requiredLatestVersion)
-        return base.copy(
+        val initial = base.copy(
             profiles = safeProfiles,
             activeProfileId = safeActive,
             m3uPlaylists = base.m3uPlaylists.filterNot { PluginCatalogs.isRetiredM3uUrl(it.url) },
             plugins = seededPlugins,
             requiredLatestVersion = if (stillOutdated) base.requiredLatestVersion else "",
             requiredLatestNotes = if (stillOutdated) base.requiredLatestNotes else "",
+            sourcesResetV303 = true,
         )
+        if (needsReset) saveAsync(initial)
+        return initial
     }
 
     private fun mutate(block: (PersistedAppState) -> PersistedAppState) {

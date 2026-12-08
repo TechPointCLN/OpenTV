@@ -85,6 +85,11 @@ class JsPluginCodeCache(
         runCatching { fileFor(base).delete() }
     }
 
+    @Synchronized
+    fun clear() {
+        runCatching { dir.listFiles()?.forEach { it.delete() } }
+    }
+
     data class CachedFile(val name: String, val size: Long, val modified: Long)
 
     companion object {

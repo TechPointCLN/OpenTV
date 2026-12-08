@@ -98,7 +98,7 @@ export function isBuiltinUrl(url: string): boolean {
   return BUILTIN_PLUGINS.some((p) => stremioBaseFromUrl(p.url) === base);
 }
 
-const ANIMESTV_URL = 'https://raw.githubusercontent.com/EdgarLeonArchuleta19/opentv-sources/main/animestv/kino-plugin.json';
+const ANIMESTV_URL = 'https://raw.githubusercontent.com/TechPointCLN/opentv-sources/main/animestv/kino-plugin.json';
 const OLD_ANIMEAV1_BASE = stremioBaseFromUrl('https://raw.githubusercontent.com/LifReizei/K-Av1/HEAD/kino-plugin.json');
 const ANIMESTV_BASE = stremioBaseFromUrl(ANIMESTV_URL);
 
@@ -230,11 +230,11 @@ export const PRESET_M3U_LISTS: M3uPlaylist[] = [
 ];
 
 export const COMMUNITY_PLUGINS: CommunityPlugin[] = [
-  { id: 'fuentestv', name: 'FuentesTV', url: 'https://raw.githubusercontent.com/EdgarLeonArchuleta19/opentv-sources/main/fuentestv/kino-plugin.json', description: 'Películas y series en español latino, castellano y subtitulado en HD por enlace directo', category: 'directas', kind: 'kino-js', logo: 'https://raw.githubusercontent.com/EdgarLeonArchuleta19/opentv-sources/main/fuentestv/icon.png', recommendedRank: 1 },
-  { id: 'cuevana_pro', name: 'Cuevana Pro', url: 'https://raw.githubusercontent.com/xuper-plugin/kino-plugin-cuevanapro/HEAD/kino-plugin.json', description: 'Catálogo amplio de películas y series en español latino y subtitulado', category: 'directas', kind: 'kino-js', logo: 'https://raw.githubusercontent.com/xuper-plugin/kino-plugin-cuevanapro/HEAD/icon.png', recommendedRank: 2 },
-  { id: 'animestv', name: 'AnimesTV', url: ANIMESTV_URL, description: 'Anime en español latino y subtitulado en HD por enlace directo HLS', category: 'directas', kind: 'kino-js', logo: 'https://raw.githubusercontent.com/EdgarLeonArchuleta19/opentv-sources/main/animestv/icon.png', recommendedRank: 3 },
+  { id: 'fuentestv', name: 'FuentesTV', url: 'https://raw.githubusercontent.com/TechPointCLN/opentv-sources/main/fuentestv/kino-plugin.json', description: 'Películas y series en español latino, castellano y subtitulado en HD por enlace directo', category: 'directas', kind: 'kino-js', logo: 'https://raw.githubusercontent.com/TechPointCLN/opentv-sources/main/fuentestv/icon.png', recommendedRank: 1 },
+  { id: 'animestv', name: 'AnimesTV', url: ANIMESTV_URL, description: 'Anime en español latino y subtitulado en HD por enlace directo HLS', category: 'directas', kind: 'kino-js', logo: 'https://raw.githubusercontent.com/TechPointCLN/opentv-sources/main/animestv/icon.png', recommendedRank: 2 },
   { id: 'torrentio', name: 'Torrentio', url: 'https://torrentio.strem.fun/manifest.json', description: 'El catálogo torrent más amplio con audio latino, castellano, 4K HDR y Dolby', category: 'torrents', kind: 'stremio', logo: 'https://torrentio.strem.fun/images/logo_v1.png', recommendedRank: 4 },
-  { id: 'peerflix_es', name: 'Peerflix ES', url: 'https://addon.peerflix.mov/language=es,en/manifest.json', description: 'Películas y series con audio en español latino y castellano primero', category: 'torrents', kind: 'stremio', logo: 'https://peerflix.mov/static/logo.png', recommendedRank: 5 },
+  { id: 'cuevana_pro', name: 'Cuevana Pro', url: 'https://raw.githubusercontent.com/xuper-plugin/kino-plugin-cuevanapro/HEAD/kino-plugin.json', description: 'Catálogo amplio de películas y series en español latino y subtitulado', category: 'directas', kind: 'kino-js', logo: 'https://raw.githubusercontent.com/xuper-plugin/kino-plugin-cuevanapro/HEAD/icon.png' },
+  { id: 'peerflix_es', name: 'Peerflix ES', url: 'https://addon.peerflix.mov/language=es,en/manifest.json', description: 'Películas y series con audio en español latino y castellano primero', category: 'torrents', kind: 'stremio', logo: 'https://peerflix.mov/static/logo.png' },
   { id: 'notorrent', name: 'NoTorrent', url: 'https://addon.notorrent2.workers.dev/manifest.json', description: 'Películas y series en español desde los catálogos de Netflix, Disney+, Max, Prime Video, Apple TV+ y más', category: 'directas', kind: 'stremio' },
   { id: 'torrentsdb', name: 'TorrentsDB', url: 'https://torrentsdb.com/manifest.json', description: 'Fuentes torrent sin debrid, con proveedores y estrenos en varios idiomas', category: 'torrents', kind: 'stremio', logo: 'https://torrentsdb.com/icon.svg' },
   { id: 'area_documental', name: 'Área Documental', url: 'https://raw.githubusercontent.com/xuper-plugin/kino-plugin-areadocumental/HEAD/kino-plugin.json', description: 'Más de 2.000 documentales en español con capítulos y subtítulos', category: 'documentales', kind: 'kino-js', logo: 'https://raw.githubusercontent.com/xuper-plugin/kino-plugin-areadocumental/HEAD/icon.png' },
@@ -274,7 +274,7 @@ export const PLUGIN_CATEGORIES: Array<{ id: string; label: string }> = [
 ];
 
 export const COMMUNITY_CATALOG_URL =
-  'https://raw.githubusercontent.com/TechPointCLN/OpenTV/main/community-sources.json';
+  'https://raw.githubusercontent.com/TechPointCLN/opentv-sources/main/community-sources.json';
 
 const COMMUNITY_CACHE_KEY = 'opentv_community_catalog_v1';
 const COMMUNITY_CACHE_TTL_MS = 15 * 60_000;
@@ -322,10 +322,10 @@ export function parseCommunityCatalog(raw: unknown): CommunityPlugin[] {
 
 /** Synchronous catalog for instant first paint: memory/localStorage cache, else bundled fallback. */
 const VITE_ENV = (import.meta as unknown as { env?: { DEV?: boolean; MODE?: string } }).env;
-const IS_LOCAL_DEV = Boolean(VITE_ENV?.DEV && VITE_ENV?.MODE !== 'test');
+const IS_TEST_MODE = Boolean(VITE_ENV?.MODE === 'test');
 
 export function getCachedCommunityCatalog(): CommunityPlugin[] {
-  if (IS_LOCAL_DEV) return COMMUNITY_PLUGINS;
+  if (IS_TEST_MODE) return COMMUNITY_PLUGINS;
   if (memoryCommunity) return memoryCommunity.list;
   try {
     const saved = localStorage.getItem(COMMUNITY_CACHE_KEY);
@@ -345,7 +345,7 @@ export function getCachedCommunityCatalog(): CommunityPlugin[] {
 
 /** Fetches the live community catalog from GitHub (15 min TTL), falling back to cache/bundled list. */
 export async function loadCommunityCatalog(force = false): Promise<CommunityPlugin[]> {
-  if (IS_LOCAL_DEV) return COMMUNITY_PLUGINS;
+  if (IS_TEST_MODE) return COMMUNITY_PLUGINS;
   const cached = getCachedCommunityCatalog();
   if (!force && memoryCommunity && Date.now() - memoryCommunity.at < COMMUNITY_CACHE_TTL_MS) {
     return memoryCommunity.list;

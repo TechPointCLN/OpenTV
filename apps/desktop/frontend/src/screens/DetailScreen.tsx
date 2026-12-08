@@ -751,8 +751,8 @@ export const DetailScreen: React.FC<DetailScreenProps> = ({
                       </div>
                     );
                   }
-                  const thumb = resizedImageUrl(ep.thumbnail, 340);
-                  const fallbackThumb = resizedImageUrl(item.backdrop || item.poster, 340);
+                  const thumb = resizedImageUrl(ep.thumbnail, 640);
+                  const fallbackThumb = resizedImageUrl(item.backdrop || item.poster, 640);
                   return (
                     <div
                       key={ep.id}

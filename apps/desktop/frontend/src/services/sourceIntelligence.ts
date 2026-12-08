@@ -18,7 +18,7 @@ export interface AddonCategoryStats {
 
 const STORAGE_KEY = 'opentv_source_intel_v1';
 const REMOTE_HINTS_STORAGE_KEY = 'opentv_remote_source_health_v1';
-const REMOTE_HINTS_URL = 'https://raw.githubusercontent.com/TechPointCLN/OpenTV/main/config/source-health.json';
+const REMOTE_HINTS_URL = 'https://raw.githubusercontent.com/TechPointCLN/opentv-sources/main/source-health.json';
 const REMOTE_HINTS_TTL_MS = 6 * 60 * 60_000;
 const COOLDOWN_STEPS_MS = [30 * 60_000, 2 * 60 * 60_000, 12 * 60 * 60_000];
 const FAILURE_THRESHOLD = 3;

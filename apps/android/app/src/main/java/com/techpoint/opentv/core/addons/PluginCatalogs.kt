@@ -119,7 +119,7 @@ object PluginCatalogs {
         return base.isNotEmpty() && base in RetiredPluginBases
     }
 
-    private const val ANIMESTV_URL = "https://raw.githubusercontent.com/EdgarLeonArchuleta19/opentv-sources/main/animestv/kino-plugin.json"
+    private const val ANIMESTV_URL = "https://raw.githubusercontent.com/TechPointCLN/opentv-sources/main/animestv/kino-plugin.json"
     private val OldAnimeAv1Base = stremioBaseFromUrl("https://raw.githubusercontent.com/LifReizei/K-Av1/HEAD/kino-plugin.json")
     private val AnimesTvBase = stremioBaseFromUrl(ANIMESTV_URL)
 
@@ -220,26 +220,14 @@ object PluginCatalogs {
         CommunityPlugin(
             id = "fuentestv",
             name = "FuentesTV",
-            url = "https://raw.githubusercontent.com/EdgarLeonArchuleta19/opentv-sources/main/fuentestv/kino-plugin.json",
+            url = "https://raw.githubusercontent.com/TechPointCLN/opentv-sources/main/fuentestv/kino-plugin.json",
             description = "Películas y series en español latino, castellano y subtitulado en HD por enlace directo",
             category = "directas",
             kind = "kino-js",
-            logo = "https://raw.githubusercontent.com/EdgarLeonArchuleta19/opentv-sources/main/fuentestv/icon.png",
+            logo = "https://raw.githubusercontent.com/TechPointCLN/opentv-sources/main/fuentestv/icon.png",
             tvEssential = true,
             recommendedRankTv = 1,
             recommendedRankPhone = 1,
-        ),
-        CommunityPlugin(
-            id = "cuevana_pro",
-            name = "Cuevana Pro",
-            url = "https://raw.githubusercontent.com/xuper-plugin/kino-plugin-cuevanapro/HEAD/kino-plugin.json",
-            description = "Catálogo amplio de películas y series en español latino y subtitulado",
-            category = "directas",
-            kind = "kino-js",
-            logo = "https://raw.githubusercontent.com/xuper-plugin/kino-plugin-cuevanapro/HEAD/icon.png",
-            tvEssential = true,
-            recommendedRankTv = 2,
-            recommendedRankPhone = 2,
         ),
         CommunityPlugin(
             id = "animestv",
@@ -248,10 +236,10 @@ object PluginCatalogs {
             description = "Anime en español latino y subtitulado en HD por enlace directo HLS",
             category = "directas",
             kind = "kino-js",
-            logo = "https://raw.githubusercontent.com/EdgarLeonArchuleta19/opentv-sources/main/animestv/icon.png",
+            logo = "https://raw.githubusercontent.com/TechPointCLN/opentv-sources/main/animestv/icon.png",
             tvEssential = true,
-            recommendedRankTv = 3,
-            recommendedRankPhone = 3,
+            recommendedRankTv = 2,
+            recommendedRankPhone = 2,
         ),
         CommunityPlugin(
             id = "torrentio",
@@ -266,6 +254,16 @@ object PluginCatalogs {
             recommendedRankPhone = 4,
         ),
         CommunityPlugin(
+            id = "cuevana_pro",
+            name = "Cuevana Pro",
+            url = "https://raw.githubusercontent.com/xuper-plugin/kino-plugin-cuevanapro/HEAD/kino-plugin.json",
+            description = "Catálogo amplio de películas y series en español latino y subtitulado",
+            category = "directas",
+            kind = "kino-js",
+            logo = "https://raw.githubusercontent.com/xuper-plugin/kino-plugin-cuevanapro/HEAD/icon.png",
+            tvEssential = true,
+        ),
+        CommunityPlugin(
             id = "peerflix_es",
             name = "Peerflix ES",
             url = "https://addon.peerflix.mov/language=es,en/manifest.json",
@@ -274,8 +272,6 @@ object PluginCatalogs {
             kind = "stremio",
             logo = "https://peerflix.mov/static/logo.png",
             tvEssential = true,
-            recommendedRankTv = 5,
-            recommendedRankPhone = 5,
         ),
         CommunityPlugin(
             id = "notorrent",
@@ -373,7 +369,7 @@ object PluginCatalogs {
     )
 
     const val COMMUNITY_CATALOG_URL =
-        "https://raw.githubusercontent.com/TechPointCLN/OpenTV/main/community-sources.json"
+        "https://raw.githubusercontent.com/TechPointCLN/opentv-sources/main/community-sources.json"
 
     private const val COMMUNITY_CACHE_TTL_MS = 15L * 60_000L
     private val jsonParser = Json { ignoreUnknownKeys = true; isLenient = true }
