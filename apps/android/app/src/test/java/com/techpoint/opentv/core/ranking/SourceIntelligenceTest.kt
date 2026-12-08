@@ -65,16 +65,30 @@ class SourceIntelligenceTest {
     }
 
     @Test
-    fun circuitBreakerOpensAfterThreeFailuresAndRecovers() {
+    fun deterministicCuratedPriorityIgnoresAdaptiveLearning() {
         val t0 = 1_000_000L
         val cat = SourceIntelligence.ContentCategory.MOVIE_RECENT
-        SourceIntelligence.recordQueryOutcome("bad", cat, 0, 10_000L, failed = true, now = t0)
-        SourceIntelligence.recordQueryOutcome("bad", cat, 0, 10_000L, failed = true, now = t0 + 1000L)
-        assertFalse(SourceIntelligence.isInCooldown("bad", cat, t0 + 2000L))
-        SourceIntelligence.recordQueryOutcome("bad", cat, 0, 10_000L, failed = true, now = t0 + 2000L)
-        assertTrue(SourceIntelligence.isInCooldown("bad", cat, t0 + 3000L))
-        SourceIntelligence.recordQueryOutcome("bad", cat, 2, 1200L, failed = false, now = t0 + 4000L)
-        assertFalse(SourceIntelligence.isInCooldown("bad", cat, t0 + 5000L))
+        repeat(4) {
+            SourceIntelligence.recordQueryOutcome("xuper", cat, 0, 10_000L, failed = true, now = t0 + it)
+        }
+        assertFalse(SourceIntelligence.isInCooldown("xuper", cat, t0 + 5000L))
+        assertEquals(0.0, SourceIntelligence.intelligenceScoreBonus("xuper", cat, t0 + 5000L), 0.0)
+
+        val movieWaves = SourceIntelligence.planPluginWaves(
+            listOf(plugin("animestv"), plugin("fuentestv"), plugin("xuper"), plugin("other")),
+            cat,
+            now = t0 + 5000L,
+        )
+        assertEquals(listOf("xuper", "fuentestv"), movieWaves.wave1.map { it.id })
+        val allMovieIds = (movieWaves.wave1 + movieWaves.wave2 + movieWaves.wave3).map { it.id }
+        assertFalse("animestv" in allMovieIds)
+
+        val animeWaves = SourceIntelligence.planPluginWaves(
+            listOf(plugin("fuentestv"), plugin("animestv"), plugin("xuper")),
+            SourceIntelligence.ContentCategory.ANIME,
+            now = t0 + 5000L,
+        )
+        assertEquals(listOf("xuper", "animestv"), animeWaves.wave1.map { it.id })
     }
 
     @Test

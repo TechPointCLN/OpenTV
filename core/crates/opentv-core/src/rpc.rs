@@ -700,6 +700,85 @@ pub async fn dispatch(state: &ServiceState, method: &str, params: &Value) -> Val
             ok(json!({}))
         }
 
+        // Automatic subtitle synchronization (`ffsubsync`-style cross-correlation in Rust)
+        "autoSyncSubtitles" => {
+            let sub_text = params["subtitleText"].as_str().unwrap_or("");
+            let cues = crate::sub_sync::parse_cues_ms(sub_text);
+            if cues.is_empty() {
+                return fail("El subtítulo activo no tiene líneas de tiempo válidas");
+            }
+            let max_shift_ms = params["maxShiftMs"].as_i64().unwrap_or(15_000);
+
+            // Mode 1 (Android / Fire TV): lightweight 20 ms RMS frames captured live by Media3.
+            if let Some(arr) = params["speechFrames"].as_array() {
+                let frames: Vec<f32> = arr
+                    .iter()
+                    .filter_map(|v| v.as_f64().map(|n| n as f32))
+                    .collect();
+                let frame_ms = params["frameMs"].as_i64().unwrap_or(20);
+                let window_start_ms = params["windowStartMs"].as_i64().unwrap_or(0);
+                return match crate::sub_sync::compute_offset_ms(
+                    &frames,
+                    frame_ms,
+                    window_start_ms,
+                    &cues,
+                    max_shift_ms,
+                ) {
+                    Ok(res) => ok(serde_json::to_value(res).unwrap_or_default()),
+                    Err(e) => fail(&e),
+                };
+            }
+
+            // Mode 2 (PC): extract 50 s mono 8 kHz audio around currentTime via bundled FFmpeg.
+            let Some(ffmpeg) = state.transcode.ffmpeg_path() else {
+                return fail("FFmpeg no está disponible para analizar el audio");
+            };
+            let media_url = params["mediaUrl"].as_str().unwrap_or("").trim();
+            if !(media_url.starts_with("http://") || media_url.starts_with("https://")) {
+                return fail("URL de video no válida para sincronización automática");
+            }
+            let allow_lan = params["allowLan"].as_bool().unwrap_or(false);
+            if let Ok(parsed) = url::Url::parse(media_url) {
+                let host = parsed.host_str().unwrap_or("");
+                let is_own_loopback = matches!(host, "127.0.0.1" | "localhost")
+                    && (parsed.path().starts_with("/media/")
+                        || parsed.path().starts_with("/torrent/")
+                        || parsed.path().starts_with("/local/")
+                        || parsed.path().starts_with("/compat/"));
+                if !is_own_loopback {
+                    if let Err(e) = crate::netguard::check(&state.dns, host, allow_lan).await {
+                        return fail(&e);
+                    }
+                }
+            } else {
+                return fail("URL de video no válida");
+            }
+            let mut headers = HashMap::new();
+            if let Some(obj) = params["headers"].as_object() {
+                for (k, v) in obj {
+                    if let Some(s) = v.as_str() {
+                        headers.insert(k.clone(), s.to_string());
+                    }
+                }
+            }
+            let start_sec = params["startSec"].as_f64().unwrap_or(0.0);
+            let duration_sec = params["durationSec"].as_f64().unwrap_or(50.0);
+            match crate::sub_sync::auto_sync_from_media(
+                ffmpeg,
+                media_url,
+                &headers,
+                start_sec,
+                duration_sec,
+                &cues,
+                max_shift_ms,
+            )
+            .await
+            {
+                Ok(res) => ok(serde_json::to_value(res).unwrap_or_default()),
+                Err(e) => fail(&e),
+            }
+        }
+
         // Unified Rust Torrent Engine (PC + Android/TV)
         "torrentStart" => match state.torrents.start(&base_url, params).await {
             Ok(out) => ok(out),

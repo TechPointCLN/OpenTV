@@ -579,6 +579,9 @@ fn build_track_label(
 }
 
 impl MediaCompatEngine {
+    pub fn ffmpeg_path(&self) -> Option<&PathBuf> {
+        self.ffmpeg_path.as_ref()
+    }
     pub fn new(proxy: ProxyStore) -> Self {
         Self {
             ffmpeg_path: locate_ffmpeg(),

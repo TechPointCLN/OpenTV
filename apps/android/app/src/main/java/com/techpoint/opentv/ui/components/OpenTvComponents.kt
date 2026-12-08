@@ -1113,7 +1113,7 @@ fun PickerSelect(
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
     val current = options.firstOrNull { it.value == value } ?: options.firstOrNull()
-    val shape = RoundedCornerShape(12.dp)
+    val shape = CircleShape
     val density = LocalDensity.current
 
     // Focus goes back to the button once the list closes (pick or Back).

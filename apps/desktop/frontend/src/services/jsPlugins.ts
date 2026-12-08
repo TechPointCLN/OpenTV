@@ -35,7 +35,7 @@ const CODE_TTL_MS = 30 * 60_000;
 const MAX_WARM_PLUGINS = 8;
 /** Per-call budgets: Kino site plugins spend up to 40–60 s trying servers in `resolve`. */
 const TIMEOUTS = { load: 12_000, search: 16_000, episodes: 25_000, resolve: 65_000, door: 50_000, live: 45_000 };
-const MAX_LIVE_CHANNELS = 40;
+const MAX_LIVE_CHANNELS = 500;
 const DOOR_RE = /^[A-Za-z0-9]{1,32}$/;
 /** Sandbox keys of helper instances; never collides with an installed plugin id. */
 const DOOR_KEY_PREFIX = 'door\u0000';
@@ -902,6 +902,7 @@ export class IsolatedJsPluginRunner {
       } as const;
       const hits = pickSearchHits(toArray(hitsRaw, 'items', 'results'), query);
       if (!hits.length) throw new PluginCallError('Sin coincidencias', 'not_found');
+      const isAnimePlugin = /\banime|animestv|animeav1|tioanime|kitsu/i.test(`${plugin.id} ${plugin.name}`);
       for (const hit of hits) {
         try {
           let ref = hit.ref;
@@ -909,7 +910,7 @@ export class IsolatedJsPluginRunner {
             const meta = names.includes('details')
               ? await invokeFn('details', [hit.ref], TIMEOUTS.search).catch(() => null)
               : null;
-            if (!confirmsOrAllowsRomanized(meta, query)) {
+            if (!confirmsOrAllowsRomanized(meta, query, isAnimePlugin)) {
               lastError = new PluginCallError('Sin coincidencias', 'not_found');
               continue;
             }
@@ -917,7 +918,7 @@ export class IsolatedJsPluginRunner {
           if (isSeries && episode) {
             if (!names.includes('episodes')) break;
             const epRes = await invokeFn('episodes', [hit.ref], TIMEOUTS.episodes);
-            if (hit.verify && !confirmsOrAllowsRomanized(asRecord(epRes).series, query)) {
+            if (hit.verify && !confirmsOrAllowsRomanized(asRecord(epRes).series, query, isAnimePlugin)) {
               lastError = new PluginCallError('Sin coincidencias', 'not_found');
               continue;
             }
@@ -954,6 +955,7 @@ export class IsolatedJsPluginRunner {
       filename: /mp4/i.test(s.mime) ? 'stream.mp4' : '',
       trackers: [],
       headers: withRequestLanguage(s.headers, s.url, this.langByDomain),
+      ...(s.subtitles?.length ? { subtitles: s.subtitles } : {}),
       isJsPlugin: true,
     }));
   }

@@ -40,6 +40,12 @@ export interface TitleDetail {
   tmdbTvId?: string;
 }
 
+export interface StreamSubtitle {
+  url: string;
+  lang: string;
+  label?: string;
+}
+
 export interface StreamSource {
   id: string;
   addonId: string;
@@ -52,6 +58,7 @@ export interface StreamSource {
   filename: string;
   trackers: string[];
   headers: Record<string, string>;
+  subtitles?: StreamSubtitle[];
   isJsPlugin?: boolean;
   quality: '4K' | '1080p' | '720p' | 'SD' | 'unknown';
   sizeBytes: number;

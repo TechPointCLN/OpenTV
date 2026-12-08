@@ -867,6 +867,7 @@ private fun OpenTvRootScreen(
                     onToggleNightMode = {
                         app.store.updatePlayback { p -> p.copy(nightMode = !p.nightMode) }
                     },
+                    onShowToast = ::showToast,
                     onPreloadEpisode = { targetEp ->
                         if (preloadingEpId != targetEp.id) {
                             preloadingEpId = targetEp.id

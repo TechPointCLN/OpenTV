@@ -149,7 +149,7 @@ describe('sourceRanker', () => {
     expect(ranked.map((s) => s.id).slice(1)).toEqual(['tor', 'tor4k']);
   });
 
-  it('keeps language first: a torrent in a better language stays above a direct one', () => {
+  it('keeps direct sources above torrents even when a torrent is in a better language', () => {
     const ranked = rankSources(
       [
         { id: 'js-en', addonId: 'pelis', addonName: 'Pelispedia', title: 'English · server', url: 'https://cdn.example/a.m3u8', isJsPlugin: true },
@@ -160,10 +160,10 @@ describe('sourceRanker', () => {
       false,
       FAST_PC,
     );
-    expect(ranked.map((s) => s.id)).toEqual(['tor-cast', 'js-en', 'tor-en']);
+    expect(ranked.map((s) => s.id)).toEqual(['js-en', 'tor-cast', 'tor-en']);
   });
 
-  it('never promotes CAM or HEVC/10-bit direct sources over torrents (auto)', () => {
+  it('keeps direct CAM/HEVC sources above torrents but de-prioritized among directs', () => {
     const ranked = rankSources(
       [
         { id: 'tor', addonId: 't', addonName: 'T', title: 'Movie 1080p Latino 👤 120', infoHash: 'c1' },
@@ -174,8 +174,7 @@ describe('sourceRanker', () => {
       false,
       FAST_PC,
     );
-    expect(ranked[0].id).toBe('tor');
-    expect(ranked[ranked.length - 1].id).toBe('cam');
+    expect(ranked.map((s) => s.id)).toEqual(['hevc', 'cam', 'tor']);
   });
 
   it('auto-pick waits for direct sources within bounds', () => {
@@ -429,14 +428,14 @@ describe('anime ranking and source cap', () => {
     expect(ranked[0].id).toBe('lat');
   });
 
-  it('caps large source lists to 40 while preserving Latino, Spanish and English diversity', () => {
+  it('caps large source lists to 18 while preserving Latino, Spanish and English diversity', () => {
     const many = [
       ...Array.from({ length: 60 }, (_, i) => t(`en${i}`, `Movie 1080p WEB-DL English ${i}`)),
       ...Array.from({ length: 5 }, (_, i) => t(`lat${i}`, `Movie 720p WEB-DL Latino ${i}`)),
       ...Array.from({ length: 5 }, (_, i) => t(`es${i}`, `Movie 1080p WEB-DL Castellano ${i}`)),
     ];
     const ranked = rankSources(many, prefs as never, false, env, 120);
-    expect(ranked.length).toBe(40);
+    expect(ranked.length).toBe(18);
     expect(ranked.slice(0, 5).every((s) => s.langs.includes('latino'))).toBe(true);
     expect(ranked.some((s) => s.langs.includes('castellano'))).toBe(true);
     expect(ranked.some((s) => s.langs.includes('en'))).toBe(true);

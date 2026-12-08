@@ -7,6 +7,7 @@ import java.nio.ByteBuffer
 import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.pow
+import kotlin.math.sqrt
 import kotlin.math.tanh
 
 /**
@@ -32,6 +33,70 @@ class NightModeAudioProcessor : BaseAudioProcessor() {
     private val prevOut = FloatArray(8)
     private var env = 0f
 
+    // On-demand 20 ms RMS voice-energy capture for automatic subtitle sync (zero cost when idle).
+    @Volatile
+    private var voiceCaptureActive = false
+    private val voiceLock = Any()
+    private val voiceFrames = FloatArray(1500) // up to 30 s @ 50 Hz (6 KB)
+    private var voiceCount = 0
+    private var voiceAccSq = 0.0
+    private var voiceAccSamples = 0
+
+    fun startVoiceCapture() {
+        synchronized(voiceLock) {
+            voiceCount = 0
+            voiceAccSq = 0.0
+            voiceAccSamples = 0
+            voiceCaptureActive = true
+        }
+    }
+
+    fun stopVoiceCapture(): FloatArray {
+        synchronized(voiceLock) {
+            voiceCaptureActive = false
+            return voiceFrames.copyOf(voiceCount)
+        }
+    }
+
+    private fun sampleVoiceEnergy(buf: ByteBuffer, startPos: Int, byteLen: Int) {
+        if (!voiceCaptureActive) return
+        val ch = channelCount
+        val totalFrames = byteLen / (2 * ch)
+        if (totalFrames <= 0) return
+        val samplesPerBin = (sampleRate / 50).coerceAtLeast(1) // 20 ms
+        synchronized(voiceLock) {
+            if (!voiceCaptureActive || voiceCount >= voiceFrames.size) return
+            // PCM16 from Media3 is little-endian; read bytes explicitly so capture is device/order independent.
+            var pos = startPos
+            for (f in 0 until totalFrames) {
+                // Average channels to mono for stable speech energy.
+                var mono = 0.0
+                for (c in 0 until ch) {
+                    val i = pos + c * 2
+                    val lo = buf.get(i).toInt() and 0xff
+                    val hi = buf.get(i + 1).toInt()
+                    val sample = ((hi shl 8) or lo).toShort().toInt()
+                    mono += sample.toDouble() / 32768.0
+                }
+                mono /= ch.toDouble()
+                voiceAccSq += mono * mono
+                voiceAccSamples++
+                if (voiceAccSamples >= samplesPerBin) {
+                    if (voiceCount < voiceFrames.size) {
+                        voiceFrames[voiceCount++] = sqrt(voiceAccSq / voiceAccSamples.toDouble()).toFloat()
+                    }
+                    voiceAccSq = 0.0
+                    voiceAccSamples = 0
+                    if (voiceCount >= voiceFrames.size) {
+                        voiceCaptureActive = false
+                        break
+                    }
+                }
+                pos += ch * 2
+            }
+        }
+    }
+
     override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
         if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT) {
             return AudioProcessor.AudioFormat.NOT_SET
@@ -53,6 +118,10 @@ class NightModeAudioProcessor : BaseAudioProcessor() {
     override fun queueInput(inputBuffer: ByteBuffer) {
         val remaining = inputBuffer.remaining()
         if (remaining <= 0) return
+
+        if (voiceCaptureActive) {
+            sampleVoiceEnergy(inputBuffer, inputBuffer.position(), remaining)
+        }
 
         val out = replaceOutputBuffer(remaining)
         if (!enabled) {

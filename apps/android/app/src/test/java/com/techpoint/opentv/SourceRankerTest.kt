@@ -152,22 +152,23 @@ class SourceRankerTest {
     }
 
     @Test
-    fun `low RAM keeps language first over direct streams`() {
+    fun `direct sources are always listed before torrents even across languages`() {
         val torLat = StreamSource(id = "torLat", addonId = "t", addonName = "Torrentio", title = "Movie 1080p Latino 👤 40", infoHash = "h1")
         val torCast = StreamSource(id = "torCast", addonId = "t", addonName = "Torrentio", title = "Movie 1080p Castellano 👤 300", infoHash = "h2")
         val dirEn = jsDirect("dirEn", "English · streamwish")
         val dirCast = jsDirect("dirCast", "Castellano · streamwish")
         val ranked = SourceRanker.rank(listOf(dirEn, torCast, dirCast, torLat), latinoFirst, fireTvCaps, isLowMemory = true)
-        // Latino torrent first, then the Castellano direct ahead of the Castellano torrent; English last.
-        assertEquals(listOf("torLat", "dirCast", "torCast", "dirEn"), ranked.map { it.id })
+        // Directs first (preserving their ranked order), then torrents.
+        assertEquals(listOf("dirCast", "dirEn", "torLat", "torCast"), ranked.map { it.id })
     }
 
     @Test
-    fun `low RAM never promotes CAM direct streams`() {
+    fun `direct CAM stays above torrents but is de-prioritized among directs`() {
         val torrent = StreamSource(id = "tor", addonId = "t", addonName = "Torrentio", title = "Movie 720p Latino 👤 120", infoHash = "h1")
         val camDirect = jsDirect("cam", "Latino HDCAM")
-        val ranked = SourceRanker.rank(listOf(camDirect, torrent), latinoFirst, fireTvCaps, isLowMemory = true)
-        assertEquals("tor", ranked.first().id)
+        val goodDirect = jsDirect("ok", "Latino 1080p")
+        val ranked = SourceRanker.rank(listOf(camDirect, torrent, goodDirect), latinoFirst, fireTvCaps, isLowMemory = true)
+        assertEquals(listOf("ok", "cam", "tor"), ranked.map { it.id })
     }
 
     @Test

@@ -229,9 +229,10 @@ export function confirmsYear(meta: unknown, q: TitleQuery): boolean {
  * like "進撃の巨人") omits `year` from `details()`/`episodes()`, trusts the site's #1 result
  * instead of discarding romanized matches like "Shingeki no Kyojin".
  */
-export function confirmsOrAllowsRomanized(meta: unknown, q: TitleQuery): boolean {
+export function confirmsOrAllowsRomanized(meta: unknown, q: TitleQuery, allowRomanizedFallback = true): boolean {
   const year = parseInt(String(asRecord(meta).year ?? '').slice(0, 4), 10) || 0;
   if (year > 0) return confirmsYear(meta, q);
+  if (!allowRomanizedFallback) return false;
   return Boolean(q.isAnime || hasNonLatinOriginal(q));
 }
 
@@ -251,6 +252,7 @@ export interface PluginStreamRow {
   quality: string;
   mime: string;
   headers: Record<string, string>;
+  subtitles?: Array<{ url: string; lang: string; label?: string }>;
 }
 
 function rowOf(s: Record<string, unknown>, fallbackHeaders: Record<string, string>): PluginStreamRow | null {
@@ -258,12 +260,26 @@ function rowOf(s: Record<string, unknown>, fallbackHeaders: Record<string, strin
   if (!/^https?:\/\//i.test(url) || url.length > 4096) return null;
   const headers = { ...fallbackHeaders, ...sanitizeHeaders(s.headers) };
   if (typeof s.referer === 'string' && !headers.Referer) headers.Referer = s.referer;
+  const subtitles: Array<{ url: string; lang: string; label?: string }> = [];
+  if (Array.isArray(s.subtitles)) {
+    for (const rawSub of s.subtitles) {
+      const subObj = asRecord(rawSub);
+      const subUrl = String(subObj.url || '').trim();
+      if (!/^https?:\/\//i.test(subUrl) || subUrl.length > 4096) continue;
+      subtitles.push({
+        url: subUrl,
+        lang: String(subObj.lang || 'es').slice(0, 20),
+        label: typeof subObj.label === 'string' && subObj.label.trim() ? subObj.label.trim().slice(0, 80) : undefined,
+      });
+    }
+  }
   return {
     url,
     label: String(s.label || s.title || s.name || s.server || '').slice(0, 120),
     quality: String(s.quality || '').slice(0, 20),
     mime: String(s.mime || s.type || '').slice(0, 60),
     headers,
+    ...(subtitles.length > 0 ? { subtitles } : {}),
   };
 }
 

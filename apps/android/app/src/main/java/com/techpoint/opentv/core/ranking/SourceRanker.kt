@@ -462,15 +462,31 @@ object SourceRanker {
                 // Torrent heavier than the connection: it would stall while playing.
                 if (!s.isDirect) score -= bitratePenalty(estimatedBitrateMbps(s.sizeBytes, runtimeMin, isEpisode), budgetMbps)
                 if (category != null) score += SourceIntelligence.intelligenceScoreBonus(s.addonId, category)
+
+                // Preferred providers: Xuper TV is #1 when installed (beats 1080p vs 720p gap), then FuentesTV / AnimesTV;
+                // Torrents: Torrentio #1, then Peerflix ES #2. Language tier still dominates.
+                val addonPref = (s.addonId.ifBlank { s.addonName }).lowercase()
+                if (s.isDirect) {
+                    when {
+                        "xuper" in addonPref -> score += 350.0
+                        category == SourceIntelligence.ContentCategory.ANIME && ("animestv" in addonPref || "anime" in addonPref) -> score += 200.0
+                        "fuentestv" in addonPref -> score += 200.0
+                    }
+                } else {
+                    when {
+                        "torrentio" in addonPref -> score += 120.0
+                        "peerflix" in addonPref -> score += 60.0
+                    }
+                }
                 s.copy(score = score)
             }
             .sortedByDescending { it.score }
-        val ranked = if (isLowMemory) promoteDirectOnLowMemory(scored, prefs, caps) else scored
+        val ranked = promoteDirectSources(scored)
         return if (split.kept.isNotEmpty()) capRankedSources(ranked, prefs) else ranked.take(FALLBACK_TORRENTS)
     }
 
     /** Max sources kept after ranking so multi-plugin searches stay fast and lean on TV and PC. */
-    const val MAX_RANKED_SOURCES = 40
+    const val MAX_RANKED_SOURCES = 18
     /** Guaranteed top torrents preserved per active torrent provider so no single addon crowds out the rest. */
     const val MIN_TORRENTS_PER_PROVIDER = 3
 
@@ -768,36 +784,18 @@ object SourceRanker {
         (s.isHevc && !caps.hevc) || (s.isAv1 && !caps.av1)
 
     /**
-     * Fire TV Stick 1 GB rule: a direct HTTP/HLS stream starts instantly and needs no peers,
-     * piece cache or disk, so it goes before every torrent in the same (or a worse) language.
-     * Language still comes first: a torrent in a better language keeps its place, and
-     * torrents keep their relative order. CAM / undecodable directs are never promoted.
+     * Direct HTTP/HLS streams start instantly (no peers, no piece cache, no disk), so they always
+     * go before torrents on all devices. Relative order is preserved within each group.
      */
-    internal fun promoteDirectOnLowMemory(
-        scored: List<StreamSource>,
-        prefs: SourcePrefs,
-        caps: DeviceMediaCaps,
-    ): List<StreamSource> {
-        val directs = scored.filter { it.isDirect && !it.isCam && !isUnplayable(it, caps) }
-        if (directs.isEmpty()) return scored
-        val directIds = directs.mapTo(HashSet()) { it.id }
-        val others = scored.filter { it.id !in directIds }
-        val pending = directs.toMutableList()
-        val out = ArrayList<StreamSource>(scored.size)
-        for (other in others) {
-            val tier = langTier(other, prefs)
-            val it = pending.iterator()
-            while (it.hasNext()) {
-                val d = it.next()
-                if (langTier(d, prefs) <= tier) {
-                    out.add(d)
-                    it.remove()
-                }
-            }
-            out.add(other)
+    internal fun promoteDirectSources(scored: List<StreamSource>): List<StreamSource> {
+        val directs = ArrayList<StreamSource>(scored.size)
+        val torrents = ArrayList<StreamSource>(scored.size)
+        for (s in scored) {
+            if (s.isDirect) directs.add(s) else torrents.add(s)
         }
-        out.addAll(pending)
-        return out
+        if (directs.isEmpty() || torrents.isEmpty()) return scored
+        directs.addAll(torrents)
+        return directs
     }
 
     /** Grace window for slow kino JS plugins once Stremio/torrent results are already in. */
@@ -818,10 +816,13 @@ object SourceRanker {
         msTotal: Long,
         isLowMemory: Boolean,
         maxWaitMs: Long = 70_000L,
+        waitForXuper: Boolean = false,
     ): Boolean {
         if (allDone) return true
         if (msTotal >= maxWaitMs) return true
         val top = ranked.firstOrNull() ?: return false
+        val topIsXuper = "xuper" in "${top.addonId} ${top.addonName}".lowercase()
+        if (waitForXuper && !topIsXuper && msTotal < 5_500L) return false
         if (top.isDirect && !top.isCam && langTier(top, prefs) == 0) return true
         return msSinceFirstResult >= directWaitMs(isLowMemory)
     }

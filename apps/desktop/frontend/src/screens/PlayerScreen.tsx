@@ -58,7 +58,6 @@ import { desktopApi, resizedImageUrl } from '../services/tauri';
 import { detectPlaybackEnv, isCapablePc, recordBandwidthEstimate } from '../services/deviceProfile';
 import { PlayerSeekBar } from '../components/PlayerSeekBar';
 import {
-  computeOneTapSubDelayMs,
   cueTextAt,
   decodeSubtitleBytes,
   maybeGunzip,
@@ -882,6 +881,42 @@ export const PlayerScreen: React.FC<PlayerScreenProps> = ({
     [plugins],
   );
 
+  // Attach subtitles bundled directly by the active JS source (e.g. Xuper TV synced .srt tracks).
+  useEffect(() => {
+    const bundled = activeSource?.subtitles;
+    if (!bundled || bundled.length === 0) return;
+    let alive = true;
+    const mappedRaw: ExternalSubtitle[] = bundled.map((s, idx) => ({
+      id: `src_${activeSource.addonId}_${idx}`,
+      url: s.url,
+      directUrl: s.url,
+      lang: s.lang || 'es',
+      label: s.label || (s.lang?.startsWith('es') ? 'Español' : s.lang?.startsWith('en') ? 'Inglés' : s.lang || 'Subtítulo'),
+      source: activeSource.addonName || 'Fuente',
+      origin: 'embedded',
+    }));
+    void desktopApi
+      .service<{ subtitles?: Array<{ url: string }> }>('proxySubtitles', {
+        subtitles: mappedRaw.map((s) => ({ url: s.url, lang: s.lang })),
+        allowLan: false,
+      })
+      .catch(() => null)
+      .then((proxied) => {
+        if (!alive) return;
+        const mapped = mappedRaw.map((s, idx) => ({
+          ...s,
+          url: proxied?.subtitles?.[idx]?.url || s.url,
+        }));
+        setExtSubs((prev) => {
+          const seen = new Set(prev.map((x) => x.directUrl || x.url));
+          return [...mapped.filter((x) => !seen.has(x.directUrl || x.url)), ...prev];
+        });
+      });
+    return () => {
+      alive = false;
+    };
+  }, [activeSource]);
+
   // Fetch external subtitles without clobbering a subtitle the user already activated.
   // Plugin subtitles (OpenSubtitles) arrive first, SubDL (through the core) right after.
   useEffect(() => {
@@ -1529,20 +1564,59 @@ export const PlayerScreen: React.FC<PlayerScreenProps> = ({
     notify(next ? 'Modo Noche activado · voces claras' : 'Modo Noche desactivado');
   }, [notify, onToggleNightMode, playbackPrefs.nightMode]);
 
-  const handleOneTapSubSync = useCallback(() => {
+  const [autoSyncingSub, setAutoSyncingSub] = useState(false);
+
+  const handleAutoSyncSub = useCallback(async () => {
+    if (autoSyncingSub) return;
     if (activeSubId === 'off' || subCues.length === 0) {
       notify('Activa un subtítulo primero');
       return;
     }
-    const nextMs = computeOneTapSubDelayMs(subCues, currentTimeRef.current, playbackPrefs.subtitleStyle.delayMs);
-    if (nextMs === null) {
-      notify('No hay diálogos cercanos para ajustar');
+    const mediaUrl = rawStreamUrlRef.current || resolvedUrl;
+    if (!mediaUrl) {
+      notify('Espera a que el video comience a reproducirse');
       return;
     }
-    onUpdateSubtitleStyle((s) => ({ ...s, delayMs: nextMs }));
-    const sign = nextMs > 0 ? '+' : '';
-    notify(`Subtítulos sincronizados (${sign}${(nextMs / 1000).toFixed(1)} s)`);
-  }, [activeSubId, notify, onUpdateSubtitleStyle, playbackPrefs.subtitleStyle.delayMs, subCues]);
+    setAutoSyncingSub(true);
+    notify('Analizando audio para sincronizar subtítulos…');
+    try {
+      const fmtTs = (sec: number) => {
+        const ms = Math.max(0, Math.round(sec * 1000));
+        const h = Math.floor(ms / 3_600_000);
+        const m = Math.floor((ms % 3_600_000) / 60_000);
+        const s = Math.floor((ms % 60_000) / 1000);
+        const r = ms % 1000;
+        return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')},${String(r).padStart(3, '0')}`;
+      };
+      const srtText = subCues
+        .map((c, idx) => `${idx + 1}\n${fmtTs(c.start)} --> ${fmtTs(c.end)}\nx`)
+        .join('\n\n');
+      const startSec = Math.max(0, currentTimeRef.current - 5);
+      const res = await desktopApi.service<{ ok?: boolean; offsetMs?: number; errorText?: string }>(
+        'autoSyncSubtitles',
+        {
+          mediaUrl,
+          headers: activeSource?.headers || {},
+          startSec,
+          durationSec: 45,
+          subtitleText: srtText,
+          maxShiftMs: 15_000,
+        },
+      );
+      if (!res?.ok || typeof res.offsetMs !== 'number') {
+        notify(res?.errorText || 'No se pudo sincronizar automáticamente en esta escena');
+        return;
+      }
+      const clamped = Math.max(-30_000, Math.min(30_000, Math.round(res.offsetMs / 50) * 50));
+      onUpdateSubtitleStyle((s) => ({ ...s, delayMs: clamped }));
+      const sign = clamped > 0 ? '+' : '';
+      notify(`Subtítulos auto-sincronizados (${sign}${(clamped / 1000).toFixed(2)} s)`);
+    } catch {
+      notify('No se pudo analizar el audio para sincronizar');
+    } finally {
+      setAutoSyncingSub(false);
+    }
+  }, [activeSource?.headers, activeSubId, autoSyncingSub, notify, onUpdateSubtitleStyle, resolvedUrl, subCues]);
 
   const playNextEpisode = useCallback(() => {
     if (!nextEpisode) return;
@@ -2829,12 +2903,13 @@ export const PlayerScreen: React.FC<PlayerScreenProps> = ({
             </div>
             <button
               type="button"
-              disabled={activeSubId === 'off' || subCues.length === 0}
-              onClick={handleOneTapSubSync}
-              className="flex w-full items-center justify-center gap-2 rounded-xl border border-white/15 bg-white/[0.09] px-3 py-2 text-[12.5px] font-semibold text-white transition hover:bg-white/[0.16] disabled:cursor-not-allowed disabled:opacity-40 cursor-pointer"
+              disabled={activeSubId === 'off' || subCues.length === 0 || autoSyncingSub}
+              onClick={() => void handleAutoSyncSub()}
+              style={{ backgroundColor: 'var(--ot-accent)', color: 'var(--ot-accent-ink)' }}
+              className="flex w-full items-center justify-center gap-2 rounded-xl px-3 py-2 text-[12.5px] font-bold transition hover:brightness-90 disabled:cursor-not-allowed disabled:opacity-40 cursor-pointer"
             >
               <Sparkles className="h-3.5 w-3.5" />
-              <span>El diálogo sonó ahora</span>
+              <span>{autoSyncingSub ? 'Analizando audio…' : 'Auto-sincronizar con audio'}</span>
             </button>
           </div>
 

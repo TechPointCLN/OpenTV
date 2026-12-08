@@ -175,8 +175,7 @@ object SourceIntelligence {
     fun getStats(addonId: String, category: ContentCategory): AddonCategoryStats =
         stats[keyOf(addonId, category)] ?: AddonCategoryStats()
 
-    fun isInCooldown(addonId: String, category: ContentCategory, now: Long = System.currentTimeMillis()): Boolean =
-        getStats(addonId, category).cooldownUntil > now
+    fun isInCooldown(addonId: String, category: ContentCategory, now: Long = System.currentTimeMillis()): Boolean = false
 
     fun recordQueryOutcome(
         addonId: String,
@@ -187,45 +186,7 @@ object SourceIntelligence {
         failed: Boolean = false,
         now: Long = System.currentTimeMillis(),
     ) {
-        if (addonId.isBlank()) return
-        val k = keyOf(addonId, category)
-        val prev = stats[k] ?: AddonCategoryStats()
-        val nextLatency = when {
-            latencyMs <= 0L -> prev.avgLatencyMs
-            prev.avgLatencyMs <= 0L -> latencyMs
-            else -> ((prev.avgLatencyMs * (1.0 - EMA_ALPHA)) + (latencyMs * EMA_ALPHA)).toLong()
-        }
-        val next = if (failed) {
-            val fails = prev.consecutiveFailures + 1
-            val (cdUntil, cdLevel) = if (fails >= FAILURE_THRESHOLD) {
-                val idx = prev.cooldownLevel.coerceAtMost(cooldownStepsMs.lastIndex)
-                (now + cooldownStepsMs[idx]) to (prev.cooldownLevel + 1).coerceAtMost(cooldownStepsMs.lastIndex)
-            } else {
-                prev.cooldownUntil to prev.cooldownLevel
-            }
-            prev.copy(
-                queries = prev.queries + 1,
-                avgLatencyMs = nextLatency,
-                consecutiveFailures = fails,
-                cooldownUntil = cdUntil,
-                cooldownLevel = cdLevel,
-                updatedAt = now,
-            )
-        } else {
-            prev.copy(
-                queries = prev.queries + 1,
-                hits = prev.hits + if (foundCount > 0) 1 else 0,
-                avgLatencyMs = nextLatency,
-                langChecks = prev.langChecks + if (foundCount > 0 && matchedPrefLang != null) 1 else 0,
-                langHits = prev.langHits + if (foundCount > 0 && matchedPrefLang == true) 1 else 0,
-                consecutiveFailures = 0,
-                cooldownUntil = 0L,
-                cooldownLevel = 0,
-                updatedAt = now,
-            )
-        }
-        stats[k] = next
-        persistAsync()
+        // Adaptive local learning disabled: curated priority order is always deterministic.
     }
 
     fun recordPlayOutcome(
@@ -234,36 +195,30 @@ object SourceIntelligence {
         success: Boolean,
         now: Long = System.currentTimeMillis(),
     ) {
-        if (addonId.isBlank()) return
-        val k = keyOf(addonId, category)
-        val prev = stats[k] ?: AddonCategoryStats()
-        val next = if (success) {
-            prev.copy(
-                playStarts = prev.playStarts + 1,
-                playSuccesses = prev.playSuccesses + 1,
-                consecutiveFailures = 0,
-                cooldownUntil = 0L,
-                cooldownLevel = 0,
-                updatedAt = now,
-            )
-        } else {
-            val fails = prev.consecutiveFailures + 1
-            val (cdUntil, cdLevel) = if (fails >= FAILURE_THRESHOLD) {
-                val idx = prev.cooldownLevel.coerceAtMost(cooldownStepsMs.lastIndex)
-                (now + cooldownStepsMs[idx]) to (prev.cooldownLevel + 1).coerceAtMost(cooldownStepsMs.lastIndex)
-            } else {
-                prev.cooldownUntil to prev.cooldownLevel
+        // Adaptive local learning disabled: curated priority order is always deterministic.
+    }
+
+    private val animeOnlyRe = Regex("""\banime|animestv|animeav1|tioanime""", RegexOption.IGNORE_CASE)
+
+    /** True for anime-specialized JS plugins that should only run on anime titles. */
+    fun isAnimeOnlyPlugin(p: InstalledPlugin): Boolean =
+        animeOnlyRe.containsMatchIn("${p.id} ${p.name}")
+
+    private fun recommendedWaveBoost(addonId: String, category: ContentCategory): Double {
+        val id = addonId.lowercase()
+        if (category == ContentCategory.ANIME) {
+            return when {
+                "xuper" in id -> 70.0
+                "animestv" in id || "anime" in id -> 55.0
+                "fuentestv" in id -> 20.0
+                else -> 0.0
             }
-            prev.copy(
-                playStarts = prev.playStarts + 1,
-                consecutiveFailures = fails,
-                cooldownUntil = cdUntil,
-                cooldownLevel = cdLevel,
-                updatedAt = now,
-            )
         }
-        stats[k] = next
-        persistAsync()
+        return when {
+            "xuper" in id -> 60.0
+            "fuentestv" in id -> 50.0
+            else -> 0.0
+        }
     }
 
     fun pluginPriorityScore(
@@ -271,44 +226,16 @@ object SourceIntelligence {
         category: ContentCategory,
         now: Long = System.currentTimeMillis(),
     ): Double {
-        val st = getStats(addonId, category)
         val remoteAdj = remoteHintAdjustment(addonId, category)
-        if (st.queries == 0) return 55.0 + remoteAdj
-        val hitRate = (st.hits + 1.0) / (st.queries + 2.0)
-        val playRate = if (st.playStarts > 0) (st.playSuccesses + 1.0) / (st.playStarts + 2.0) else 0.65
-        val langRate = if (st.langChecks > 0) (st.langHits + 1.0) / (st.langChecks + 2.0) else 0.55
-        val latency = if (st.avgLatencyMs > 0L) st.avgLatencyMs.toDouble() else 4500.0
-        val speedScore = (((12_000.0 - latency) / 10_000.0) * 25.0).coerceIn(0.0, 25.0)
-        val remoteWeight = if (st.queries >= 2 && remoteAdj > 0.0) 0.25 else 1.0
-        var score = hitRate * 35.0 + playRate * 30.0 + langRate * 20.0 + speedScore + remoteAdj * remoteWeight
-        if (st.consecutiveFailures > 0) score -= st.consecutiveFailures * 18.0
-        if (st.cooldownUntil > now) score -= 100.0
-        return score
+        val recBoost = recommendedWaveBoost(addonId, category)
+        return 55.0 + recBoost + remoteAdj.coerceAtMost(0.0)
     }
 
     fun intelligenceScoreBonus(
         addonId: String,
         category: ContentCategory,
         now: Long = System.currentTimeMillis(),
-    ): Double {
-        val st = getStats(addonId, category)
-        if (st.queries == 0 && st.playStarts == 0) return 0.0
-        var bonus = 0.0
-        if (st.playStarts > 0) {
-            val playRate = st.playSuccesses.toDouble() / st.playStarts.toDouble()
-            bonus += ((playRate - 0.5) * 160.0).roundToInt()
-        }
-        if (st.queries >= 2) {
-            val hitRate = st.hits.toDouble() / st.queries.toDouble()
-            bonus += ((hitRate - 0.5) * 80.0).roundToInt()
-        }
-        if (st.avgLatencyMs > 0L) {
-            if (st.avgLatencyMs <= 2500L) bonus += 35.0
-            else if (st.avgLatencyMs >= 10_000L) bonus -= 40.0
-        }
-        if (st.cooldownUntil > now) bonus -= 120.0
-        return bonus.coerceIn(-200.0, 150.0)
-    }
+    ): Double = 0.0
 
     data class PluginWaves(
         val wave1: List<InstalledPlugin>,
@@ -328,6 +255,7 @@ object SourceIntelligence {
         val eligible = ArrayList<InstalledPlugin>()
         val skipped = ArrayList<InstalledPlugin>()
         for (p in jsPlugins) {
+            if (category != ContentCategory.ANIME && isAnimeOnlyPlugin(p)) continue
             if (!ignoreCooldown && isInCooldown(p.id, category, now)) skipped.add(p) else eligible.add(p)
         }
         val pool = if (eligible.isNotEmpty()) eligible else skipped

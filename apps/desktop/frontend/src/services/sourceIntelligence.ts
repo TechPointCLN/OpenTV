@@ -20,9 +20,6 @@ const STORAGE_KEY = 'opentv_source_intel_v1';
 const REMOTE_HINTS_STORAGE_KEY = 'opentv_remote_source_health_v1';
 const REMOTE_HINTS_URL = 'https://raw.githubusercontent.com/TechPointCLN/opentv-sources/main/source-health.json';
 const REMOTE_HINTS_TTL_MS = 6 * 60 * 60_000;
-const COOLDOWN_STEPS_MS = [30 * 60_000, 2 * 60 * 60_000, 12 * 60 * 60_000];
-const FAILURE_THRESHOLD = 3;
-const EMA_ALPHA = 0.3;
 
 export interface RemoteSourceHealth {
   version: number;
@@ -143,20 +140,7 @@ function loadStore(): StoreMap {
   return memStore;
 }
 
-function scheduleSave(): void {
-  if (typeof localStorage === 'undefined') return;
-  if (saveTimer) return;
-  saveTimer = setTimeout(() => {
-    saveTimer = null;
-    try {
-      if (memStore) localStorage.setItem(STORAGE_KEY, JSON.stringify(memStore));
-    } catch {
-      // Ignore quota errors.
-    }
-  }, 400);
-}
-
-/** Classifies a title into one of the 5 adaptive routing buckets. */
+/** Classifies a title into one of the 5 routing buckets. */
 export function classifyTitle(
   item: Partial<Pick<MediaItem, 'type' | 'isAnime' | 'year' | 'genres'>>,
   nowYear = new Date().getFullYear(),
@@ -175,15 +159,14 @@ export function getAddonStats(addonId: string, category: ContentCategory): Addon
   return store[keyOf(addonId, category)] ?? emptyStats();
 }
 
-export function isInCooldown(addonId: string, category: ContentCategory, now = Date.now()): boolean {
-  const st = getAddonStats(addonId, category);
-  return st.cooldownUntil > now;
+export function isInCooldown(_addonId: string, _category: ContentCategory, _now = Date.now()): boolean {
+  return false;
 }
 
 export function recordQueryOutcome(
-  addonId: string,
-  category: ContentCategory,
-  outcome: {
+  _addonId: string,
+  _category: ContentCategory,
+  _outcome: {
     foundCount: number;
     latencyMs: number;
     matchedPrefLang?: boolean;
@@ -191,73 +174,16 @@ export function recordQueryOutcome(
     now?: number;
   },
 ): void {
-  if (!addonId) return;
-  const now = outcome.now ?? Date.now();
-  const store = loadStore();
-  const k = keyOf(addonId, category);
-  const st: AddonCategoryStats = { ...(store[k] ?? emptyStats()) };
-
-  st.queries += 1;
-  st.updatedAt = now;
-
-  if (outcome.latencyMs > 0) {
-    st.avgLatencyMs =
-      st.avgLatencyMs <= 0
-        ? outcome.latencyMs
-        : Math.round(st.avgLatencyMs * (1 - EMA_ALPHA) + outcome.latencyMs * EMA_ALPHA);
-  }
-
-  if (outcome.failed) {
-    st.consecutiveFailures += 1;
-    if (st.consecutiveFailures >= FAILURE_THRESHOLD) {
-      const idx = Math.min(st.cooldownLevel, COOLDOWN_STEPS_MS.length - 1);
-      st.cooldownUntil = now + COOLDOWN_STEPS_MS[idx];
-      st.cooldownLevel = Math.min(st.cooldownLevel + 1, COOLDOWN_STEPS_MS.length - 1);
-    }
-  } else {
-    st.consecutiveFailures = 0;
-    st.cooldownUntil = 0;
-    st.cooldownLevel = 0;
-    if (outcome.foundCount > 0) {
-      st.hits += 1;
-      if (outcome.matchedPrefLang !== undefined) {
-        st.langChecks += 1;
-        if (outcome.matchedPrefLang) st.langHits += 1;
-      }
-    }
-  }
-
-  store[k] = st;
-  scheduleSave();
+  // Adaptive local learning disabled: curated priority order is always deterministic.
 }
 
 export function recordPlayOutcome(
-  addonId: string,
-  category: ContentCategory,
-  success: boolean,
-  now = Date.now(),
+  _addonId: string,
+  _category: ContentCategory,
+  _success: boolean,
+  _now = Date.now(),
 ): void {
-  if (!addonId) return;
-  const store = loadStore();
-  const k = keyOf(addonId, category);
-  const st: AddonCategoryStats = { ...(store[k] ?? emptyStats()) };
-  st.playStarts += 1;
-  if (success) {
-    st.playSuccesses += 1;
-    st.consecutiveFailures = 0;
-    st.cooldownUntil = 0;
-    st.cooldownLevel = 0;
-  } else {
-    st.consecutiveFailures += 1;
-    if (st.consecutiveFailures >= FAILURE_THRESHOLD) {
-      const idx = Math.min(st.cooldownLevel, COOLDOWN_STEPS_MS.length - 1);
-      st.cooldownUntil = now + COOLDOWN_STEPS_MS[idx];
-      st.cooldownLevel = Math.min(st.cooldownLevel + 1, COOLDOWN_STEPS_MS.length - 1);
-    }
-  }
-  st.updatedAt = now;
-  store[k] = st;
-  scheduleSave();
+  // Adaptive local learning disabled: curated priority order is always deterministic.
 }
 
 /**
@@ -265,50 +191,42 @@ export function recordPlayOutcome(
  * Higher = queried earlier (Wave 1). Untested plugins receive a neutral-high exploration score
  * so newly installed sources get a fair chance to prove themselves.
  */
-export function pluginPriorityScore(addonId: string, category: ContentCategory, now = Date.now()): number {
-  const st = getAddonStats(addonId, category);
-  const remoteAdj = remoteHintAdjustment(addonId, category);
-  if (st.queries === 0) return 55 + remoteAdj; // Neutral exploration baseline + remote hint
+const ANIME_ONLY_RE = /\banime|animestv|animeav1|tioanime/i;
 
-  const hitRate = (st.hits + 1) / (st.queries + 2);
-  const playRate = st.playStarts > 0 ? (st.playSuccesses + 1) / (st.playStarts + 2) : 0.65;
-  const langRate = st.langChecks > 0 ? (st.langHits + 1) / (st.langChecks + 2) : 0.55;
-
-  // Speed component: <= 2000 ms is great (+25), >= 12000 ms is slow (0)
-  const latency = st.avgLatencyMs > 0 ? st.avgLatencyMs : 4500;
-  const speedScore = Math.max(0, Math.min(25, ((12_000 - latency) / 10_000) * 25));
-
-  // Local device learning dominates once we have >= 2 queries; remote degraded/disabled still helps immediately.
-  const remoteWeight = st.queries >= 2 && remoteAdj > 0 ? 0.25 : 1;
-  let score = hitRate * 35 + playRate * 30 + langRate * 20 + speedScore + remoteAdj * remoteWeight;
-  if (st.consecutiveFailures > 0) score -= st.consecutiveFailures * 18;
-  if (st.cooldownUntil > now) score -= 100;
-  return score;
+/** True for anime-specialized JS plugins that should only run on anime titles. */
+export function isAnimeOnlyPlugin(p: Pick<InstalledPlugin, 'id' | 'name'>): boolean {
+  return ANIME_ONLY_RE.test(`${p.id || ''} ${p.name || ''}`);
 }
 
 /**
- * Bounded bonus/penalty fed into SourceRanker so historically fast & reliable providers for
- * this content category rise naturally without overriding wrong language or CAM penalties.
+ * Curated priority boost for the recommended core sources:
+ * - Movies / Series / Kids: Xuper TV #1 (if installed), then FuentesTV.
+ * - Anime: Xuper TV #1, then AnimesTV, then FuentesTV.
  */
-export function intelligenceScoreBonus(addonId: string, category: ContentCategory, now = Date.now()): number {
-  const st = getAddonStats(addonId, category);
-  if (st.queries === 0 && st.playStarts === 0) return 0;
+function recommendedWaveBoost(addonId: string, category: ContentCategory): number {
+  const id = (addonId || '').toLowerCase();
+  if (category === 'anime') {
+    if (id.includes('xuper')) return 70;
+    if (id.includes('animestv') || id.includes('anime')) return 55;
+    if (id.includes('fuentestv')) return 20;
+    return 0;
+  }
+  if (id.includes('xuper')) return 60;
+  if (id.includes('fuentestv')) return 50;
+  return 0;
+}
 
-  let bonus = 0;
-  if (st.playStarts > 0) {
-    const playRate = st.playSuccesses / st.playStarts;
-    bonus += Math.round((playRate - 0.5) * 160); // -80 .. +80
-  }
-  if (st.queries >= 2) {
-    const hitRate = st.hits / st.queries;
-    bonus += Math.round((hitRate - 0.5) * 80); // -40 .. +40
-  }
-  if (st.avgLatencyMs > 0) {
-    if (st.avgLatencyMs <= 2500) bonus += 35;
-    else if (st.avgLatencyMs >= 10_000) bonus -= 40;
-  }
-  if (st.cooldownUntil > now) bonus -= 120;
-  return Math.max(-200, Math.min(150, bonus));
+export function pluginPriorityScore(addonId: string, category: ContentCategory, _now = Date.now()): number {
+  const remoteAdj = remoteHintAdjustment(addonId, category);
+  const recBoost = recommendedWaveBoost(addonId, category);
+  return 55 + recBoost + Math.min(0, remoteAdj);
+}
+
+/**
+ * Adaptive local learning disabled: curated priority order in SourceRanker governs ordering.
+ */
+export function intelligenceScoreBonus(_addonId: string, _category: ContentCategory, _now = Date.now()): number {
+  return 0;
 }
 
 export interface PluginWaves {
@@ -335,6 +253,8 @@ export function planPluginWaves(
   const skipped: InstalledPlugin[] = [];
 
   for (const p of jsPlugins) {
+    // Anime-only sources (e.g. AnimesTV) never run on non-anime movies, series, or kids titles.
+    if (category !== 'anime' && isAnimeOnlyPlugin(p)) continue;
     if (!opts.ignoreCooldown && isInCooldown(p.id, category, now)) {
       skipped.push(p);
     } else {

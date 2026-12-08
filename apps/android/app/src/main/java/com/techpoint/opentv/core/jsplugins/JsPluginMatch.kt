@@ -39,6 +39,7 @@ object JsPluginMatch {
         val headers: Map<String, String>,
         /** Audio language as the plugin reports it ("Latino", "es-MX", "Castellano"...), may be empty. */
         val lang: String = "",
+        val subtitles: List<com.techpoint.opentv.core.model.StreamSubtitle> = emptyList(),
     )
 
     private val HeaderName = Regex("^[A-Za-z0-9-]+$")
@@ -204,9 +205,10 @@ object JsPluginMatch {
         return abs(year - q.year) <= if (q.kind == "series") 1 else 0
     }
 
-    fun confirmsOrAllowsRomanized(meta: JsonElement?, q: TitleQuery): Boolean {
+    fun confirmsOrAllowsRomanized(meta: JsonElement?, q: TitleQuery, allowRomanizedFallback: Boolean = true): Boolean {
         val year = yearOf((meta as? JsonObject)?.get("year"))
         if (year > 0) return confirmsYear(meta, q)
+        if (!allowRomanizedFallback) return false
         return q.isAnime || hasNonLatinOriginal(q)
     }
 
@@ -261,6 +263,18 @@ object JsPluginMatch {
                         val referer = str(v["referer"])
                         if (referer.isNotEmpty() && "Referer" !in headers) headers["Referer"] = referer
                         if (seen.add(url)) {
+                            val subs = (v["subtitles"] as? JsonArray).orEmpty().mapNotNull { rawSub ->
+                                val subObj = rawSub as? JsonObject ?: return@mapNotNull null
+                                val subUrl = str(subObj["url"]).trim()
+                                if (!Regex("^https?://", RegexOption.IGNORE_CASE).containsMatchIn(subUrl) || subUrl.length > 4096) {
+                                    return@mapNotNull null
+                                }
+                                com.techpoint.opentv.core.model.StreamSubtitle(
+                                    url = subUrl,
+                                    lang = str(subObj["lang"]).ifEmpty { "es" }.take(20),
+                                    label = str(subObj["label"]).take(80),
+                                )
+                            }
                             out.add(
                                 StreamRow(
                                     url = url,
@@ -269,6 +283,7 @@ object JsPluginMatch {
                                     mime = str(v["mime"]).ifEmpty { str(v["type"]) }.take(60),
                                     headers = headers,
                                     lang = listOf("lang", "language", "audio", "idioma").map { str(v[it]) }.firstOrNull { it.isNotEmpty() }.orEmpty().take(40),
+                                    subtitles = subs,
                                 ),
                             )
                         }

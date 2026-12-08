@@ -174,16 +174,61 @@ class OpenTvPlayer(
         }
     }
 
-    /** 1-tap sync ("El diálogo sonó ahora"): aligns the nearest subtitle cue to current playback. */
-    fun syncSubtitleNow(): Long? {
-        if (externalCues.isEmpty()) return null
-        val pos = exo?.currentPosition?.coerceAtLeast(0L) ?: _state.value.positionMs
-        val next = SubtitleSync.computeOneTapDelayMs(externalCues, pos, subtitleDelayMs) ?: return null
-        setSubtitleDelayMs(next)
-        return next
-    }
-
     fun hasSyncableExternalSubtitles(): Boolean = externalCues.isNotEmpty()
+
+    /**
+     * Automatic subtitle sync for Android / Fire TV:
+     * Captures ~15 s of live 20 ms RMS audio energy via [nightModeProcessor] (< 6 KB RAM),
+     * then runs Rust's `autoSyncSubtitles` cross-correlation against [externalCues].
+     */
+    suspend fun autoSyncSubtitles(): Result<Long> {
+        val cues = externalCues
+        if (cues.isEmpty()) return Result.failure(IllegalStateException("Activa un subtítulo primero"))
+        val startMs = withContext(Dispatchers.Main) {
+            exo?.currentPosition?.coerceAtLeast(0L) ?: _state.value.positionMs
+        }
+        nightModeProcessor.startVoiceCapture()
+        delay(15_000L)
+        val frames = nightModeProcessor.stopVoiceCapture()
+        if (frames.size < 150) {
+            return Result.failure(IllegalStateException("No se capturó suficiente audio; asegúrate de que el video esté reproduciendo"))
+        }
+        fun fmtTs(msRaw: Long): String {
+            val ms = msRaw.coerceAtLeast(0L)
+            val h = ms / 3_600_000L
+            val m = (ms % 3_600_000L) / 60_000L
+            val s = (ms % 60_000L) / 1000L
+            val r = ms % 1000L
+            return "%02d:%02d:%02d,%03d".format(h, m, s, r)
+        }
+        val srt = buildString(cues.size * 36) {
+            cues.forEachIndexed { idx, c ->
+                append(idx + 1).append('\n')
+                append(fmtTs(c.startMs)).append(" --> ").append(fmtTs(c.endMs)).append("\nx\n\n")
+            }
+        }
+        val res = RustServiceBridge.callRpc(
+            "autoSyncSubtitles",
+            buildJsonObject {
+                put("subtitleText", srt)
+                put("windowStartMs", startMs)
+                put("frameMs", 20)
+                put("maxShiftMs", 15_000)
+                put("speechFrames", buildJsonArray { frames.forEach { add(JsonPrimitive(it)) } })
+            },
+        )
+        val ok = (res["ok"] as? JsonPrimitive)?.booleanOrNull == true
+        val offsetMs = (res["offsetMs"] as? JsonPrimitive)?.longOrNull
+        if (!ok || offsetMs == null) {
+            val err = (res["errorText"] as? JsonPrimitive)?.contentOrNull
+                ?: "No se encontró una alineación clara en esta escena"
+            return Result.failure(IllegalStateException(err))
+        }
+        val rounded = ((offsetMs + 25L) / 50L) * 50L
+        val clamped = rounded.coerceIn(-30_000L, 30_000L)
+        withContext(Dispatchers.Main) { setSubtitleDelayMs(clamped) }
+        return Result.success(clamped)
+    }
 
     // "Ajustes → Reproducción" language preferences (ISO 639-1), applied to every new player.
     private var preferredAudioLang = "es"

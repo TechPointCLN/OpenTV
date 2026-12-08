@@ -96,6 +96,7 @@ internal fun PlayerTracksPanel(
     subtitlePreset: String,
     subtitleDelayMs: Long = 0L,
     canSyncSubtitles: Boolean = false,
+    autoSyncingSubtitles: Boolean = false,
     nightMode: Boolean = false,
     aspectMode: String = "fit",
     speed: Float,
@@ -112,7 +113,7 @@ internal fun PlayerTracksPanel(
     onSubtitleSize: (Float) -> Unit,
     onSubtitlePreset: (String) -> Unit,
     onSubtitleDelay: (Long) -> Unit = {},
-    onSyncSubtitleNow: () -> Unit = {},
+    onAutoSyncSubtitles: (() -> Unit)? = null,
     onToggleNightMode: () -> Unit = {},
     onAspectMode: (String) -> Unit = {},
     onSpeed: (Float) -> Unit,
@@ -223,13 +224,15 @@ internal fun PlayerTracksPanel(
             }
             if (canSyncSubtitles) {
                 add(PanelEntry("o:synccap", "Sincronía (${SubtitleSync.formatDelay(subtitleDelayMs)})", onClick = null))
-                add(
-                    PanelEntry(
-                        key = "o:sync:now",
-                        primary = "El diálogo sonó ahora",
-                        secondary = "Ajuste automático en 1 toque",
-                    ) { onSyncSubtitleNow() },
-                )
+                if (onAutoSyncSubtitles != null) {
+                    add(
+                        PanelEntry(
+                            key = "o:sync:auto",
+                            primary = if (autoSyncingSubtitles) "Escuchando audio (15 s)…" else "Auto-sincronizar con audio",
+                            secondary = "Alinea subtítulos automáticamente escuchando el diálogo",
+                        ) { if (!autoSyncingSubtitles) onAutoSyncSubtitles() },
+                    )
+                }
                 add(PanelEntry("o:sync:minus", "Adelantar -0.5 s") { onSubtitleDelay(subtitleDelayMs - 500L) })
                 add(PanelEntry("o:sync:plus", "Retrasar +0.5 s") { onSubtitleDelay(subtitleDelayMs + 500L) })
                 if (subtitleDelayMs != 0L) {

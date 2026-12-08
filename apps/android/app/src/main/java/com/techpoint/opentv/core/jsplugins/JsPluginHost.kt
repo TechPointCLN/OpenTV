@@ -283,7 +283,7 @@ class JsPluginHost(
                 playlistId = plugin.id,
                 allowLan = plugin.allowLan,
             )
-        }.take(40)
+        }.take(500)
     }
 
     private fun liveHeaders(value: JsonElement?): Map<String, String> {
@@ -347,12 +347,14 @@ class JsPluginHost(
                 ?.mapNotNull { it as? JsonObject }.orEmpty()
             val hits = JsPluginMatch.pickSearchHits(list, query)
             if (hits.isEmpty()) throw CallError("Sin coincidencias", "not_found")
+            val isAnimePlugin = Regex("""\banime|animestv|animeav1|tioanime|kitsu""", RegexOption.IGNORE_CASE)
+                .containsMatchIn("${plugin.id} ${plugin.name}")
             for (hit in hits) {
                 try {
                     var ref = hit.ref
                     if (hit.verify && !item.isSeries) {
                         val meta = if ("details" in exported) runCatching { invokeFn("details", JsonPrimitive(hit.ref), SEARCH_MS) }.getOrNull() else null
-                        if (!JsPluginMatch.confirmsOrAllowsRomanized(meta, query)) {
+                        if (!JsPluginMatch.confirmsOrAllowsRomanized(meta, query, isAnimePlugin)) {
                             lastError = CallError("Sin coincidencias", "not_found")
                             continue
                         }
@@ -360,7 +362,7 @@ class JsPluginHost(
                     if (item.isSeries && season > 0) {
                         if ("episodes" !in exported) break
                         val epRes = invokeFn("episodes", JsonPrimitive(hit.ref), EPISODES_MS)
-                        if (hit.verify && !JsPluginMatch.confirmsOrAllowsRomanized((epRes as? JsonObject)?.get("series"), query)) {
+                        if (hit.verify && !JsPluginMatch.confirmsOrAllowsRomanized((epRes as? JsonObject)?.get("series"), query, isAnimePlugin)) {
                             lastError = CallError("Sin coincidencias", "not_found")
                             continue
                         }
@@ -400,6 +402,7 @@ class JsPluginHost(
                 url = s.url,
                 filename = if (s.mime.contains("mp4", ignoreCase = true)) "stream.mp4" else "",
                 headers = JsPluginMatch.withRequestLanguage(s.headers, s.url, langByDomain),
+                subtitles = s.subtitles,
                 isJsPlugin = true,
             )
         }

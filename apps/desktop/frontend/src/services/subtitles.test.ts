@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import {
-  computeOneTapSubDelayMs,
   cueTextAt,
   decodeSubtitleBytes,
   isLatamSpanish,
@@ -157,31 +156,5 @@ describe('subtitleAvailability', () => {
     expect(subtitleAvailability(subs)).toEqual(['latino', 'es', 'en']);
     expect(subtitleAvailability([{ lang: 'en' }])).toEqual(['en']);
     expect(subtitleAvailability([{ lang: 'fre' }])).toEqual([]);
-  });
-});
-
-describe('computeOneTapSubDelayMs', () => {
-  const cues = [
-    { start: 10.0, end: 12.0, text: 'Hola' },
-    { start: 25.0, end: 27.5, text: '¿Cómo estás?' },
-    { start: 80.0, end: 82.0, text: 'Lejos' },
-  ];
-
-  it('aligns an early subtitle (positive delay) when voice is heard later', () => {
-    // Subtitle appeared at 10.0s, viewer hears dialogue at 13.2s -> delay +3200 ms.
-    expect(computeOneTapSubDelayMs(cues, 13.2, 0)).toBe(3200);
-  });
-
-  it('aligns a late subtitle (negative delay) when voice is heard before the cue', () => {
-    // Cue is at 25.0s, viewer hears dialogue at 22.7s -> delay -2300 ms.
-    expect(computeOneTapSubDelayMs(cues, 22.7, 0)).toBe(-2300);
-  });
-
-  it('prefers the currently active cue and rounds to 50 ms', () => {
-    expect(computeOneTapSubDelayMs(cues, 11.12, 0)).toBe(1100);
-  });
-
-  it('returns null when no cue is within ±20 s', () => {
-    expect(computeOneTapSubDelayMs(cues, 55.0, 0)).toBeNull();
   });
 });

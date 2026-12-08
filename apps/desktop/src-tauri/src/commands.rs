@@ -51,6 +51,7 @@ const ALLOWED_METHODS: &[&str] = &[
     "mediaProbe",
     "compatStart",
     "compatStop",
+    "autoSyncSubtitles",
     "appUpdate",
 ];
 

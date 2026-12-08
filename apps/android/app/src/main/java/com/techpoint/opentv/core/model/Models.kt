@@ -69,6 +69,14 @@ data class TitleDetail(
 
 @Immutable
 @Serializable
+data class StreamSubtitle(
+    val url: String,
+    val lang: String = "es",
+    val label: String = "",
+)
+
+@Immutable
+@Serializable
 data class StreamSource(
     val id: String,
     val addonId: String,
@@ -81,6 +89,7 @@ data class StreamSource(
     val filename: String = "",
     val trackers: List<String> = emptyList(),
     val headers: Map<String, String> = emptyMap(),
+    val subtitles: List<StreamSubtitle> = emptyList(),
     val isJsPlugin: Boolean = false,
     val jsResolveId: String = "",
     // Parsed quality / tags

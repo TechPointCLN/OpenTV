@@ -66,37 +66,34 @@ describe('sourceIntelligence', () => {
     expect(classifyTitle({ type: 'movie', year: '1999' }, 2026)).toBe('movie_classic');
   });
 
-  it('triggers circuit breaker after 3 consecutive failures and escalates cooldown', () => {
-    const t0 = 1_000_000;
-    recordQueryOutcome('bad', 'movie_recent', { foundCount: 0, latencyMs: 12000, failed: true, now: t0 });
-    recordQueryOutcome('bad', 'movie_recent', { foundCount: 0, latencyMs: 12000, failed: true, now: t0 + 1000 });
-    expect(isInCooldown('bad', 'movie_recent', t0 + 2000)).toBe(false);
-    recordQueryOutcome('bad', 'movie_recent', { foundCount: 0, latencyMs: 12000, failed: true, now: t0 + 2000 });
-    expect(isInCooldown('bad', 'movie_recent', t0 + 3000)).toBe(true);
-    // Recovers after a successful response
-    recordQueryOutcome('bad', 'movie_recent', { foundCount: 3, latencyMs: 1500, failed: false, now: t0 + 4000 });
-    expect(isInCooldown('bad', 'movie_recent', t0 + 5000)).toBe(false);
-  });
-
-  it('orders fast reliable plugins into Wave 1 and skips cooldown plugins', () => {
+  it('uses deterministic curated priority order (Xuper > FuentesTV/AnimesTV) with no adaptive learning', () => {
     const now = 5_000_000;
-    recordQueryOutcome('fast', 'series', { foundCount: 4, latencyMs: 1200, matchedPrefLang: true, now });
-    recordPlayOutcome('fast', 'series', true, now);
-    recordQueryOutcome('slow', 'series', { foundCount: 1, latencyMs: 11000, matchedPrefLang: false, now });
-    recordPlayOutcome('slow', 'series', false, now);
-    for (let i = 0; i < 3; i++) {
-      recordQueryOutcome('dead', 'series', { foundCount: 0, latencyMs: 12000, failed: true, now: now + i });
+    recordQueryOutcome('fuentestv', 'movie_recent', { foundCount: 4, latencyMs: 500, matchedPrefLang: true, now });
+    recordPlayOutcome('fuentestv', 'movie_recent', true, now);
+    for (let i = 0; i < 4; i++) {
+      recordQueryOutcome('xuper', 'movie_recent', { foundCount: 0, latencyMs: 12000, failed: true, now: now + i });
     }
 
-    const waves = planPluginWaves(
-      [makePlugin('dead'), makePlugin('slow'), makePlugin('fast'), makePlugin('new1')],
-      'series',
+    // Even after simulated failures, adaptive learning never demotes Xuper or puts it in cooldown.
+    expect(isInCooldown('xuper', 'movie_recent', now + 100)).toBe(false);
+    expect(intelligenceScoreBonus('fuentestv', 'movie_recent', now + 100)).toBe(0);
+    expect(intelligenceScoreBonus('xuper', 'movie_recent', now + 100)).toBe(0);
+
+    const movieWaves = planPluginWaves(
+      [makePlugin('animestv'), makePlugin('fuentestv'), makePlugin('xuper'), makePlugin('other')],
+      'movie_recent',
       { now: now + 100 },
     );
-    expect(waves.wave1[0].id).toBe('fast');
-    expect(waves.skipped.map((p) => p.id)).toEqual(['dead']);
-    expect(intelligenceScoreBonus('fast', 'series', now + 100)).toBeGreaterThan(0);
-    expect(intelligenceScoreBonus('dead', 'series', now + 100)).toBeLessThan(0);
+    expect(movieWaves.wave1.map((p) => p.id)).toEqual(['xuper', 'fuentestv']);
+    // AnimesTV never runs on non-anime titles.
+    expect([...movieWaves.wave1, ...movieWaves.wave2, ...movieWaves.wave3].map((p) => p.id)).not.toContain('animestv');
+
+    const animeWaves = planPluginWaves(
+      [makePlugin('fuentestv'), makePlugin('animestv'), makePlugin('xuper')],
+      'anime',
+      { now: now + 100 },
+    );
+    expect(animeWaves.wave1.map((p) => p.id)).toEqual(['xuper', 'animestv']);
   });
 });
 

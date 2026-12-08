@@ -40,12 +40,12 @@ class AnimeRankingTest {
     }
 
     @Test
-    fun capsLargeSourceListsTo40WhilePreservingLanguageDiversity() {
+    fun capsLargeSourceListsTo18WhilePreservingLanguageDiversity() {
         val many = (0 until 60).map { t("en$it", "Movie 1080p WEB-DL English $it") } +
             (0 until 5).map { t("lat$it", "Movie 720p WEB-DL Latino $it") } +
             (0 until 5).map { t("es$it", "Movie 1080p WEB-DL Castellano $it") }
         val ranked = SourceRanker.rank(many, prefs, caps, isEpisode = false, runtimeMin = 120)
-        assertEquals(40, ranked.size)
+        assertEquals(18, ranked.size)
         assertTrue(ranked.take(5).all { "latino" in it.langs })
         assertTrue(ranked.any { "castellano" in it.langs })
         assertTrue(ranked.any { "en" in it.langs })

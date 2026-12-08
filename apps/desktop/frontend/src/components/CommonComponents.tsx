@@ -407,15 +407,16 @@ export const ScrollRow: React.FC<{
 export const PickerSelect: React.FC<{
   label: string;
   value: string;
+  isActive?: boolean;
   options: Array<{ value: string; label: string; count?: number }>;
   onChange: (value: string) => void;
-}> = ({ label, value, options, onChange }) => {
+}> = ({ label, value, isActive, options, onChange }) => {
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const itemRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const current = options.find((o) => o.value === value) ?? options[0];
-  const active = value !== 'all';
+  const active = isActive ?? (value !== 'all' && value !== '');
 
   useEffect(() => {
     if (!open) return;
@@ -681,6 +682,7 @@ export const SourcePickerModal: React.FC<{
             <PickerSelect
               label="Ordenar"
               value={filters.sort}
+              isActive={filters.sort !== 'recommended'}
               options={sortOptions}
               onChange={(v) => setFilters((f) => ({ ...f, sort: v as PickerSortMode }))}
             />
@@ -688,6 +690,7 @@ export const SourcePickerModal: React.FC<{
               <PickerSelect
                 label="Proveedor"
                 value={filters.provider}
+                isActive={filters.provider !== ''}
                 options={providerOptions}
                 onChange={updateProvider}
               />
@@ -696,7 +699,7 @@ export const SourcePickerModal: React.FC<{
               <button
                 type="button"
                 onClick={() => setFilters(DEFAULT_PICKER_FILTERS)}
-                className="h-11 rounded-xl px-3 text-[13.5px] font-semibold text-fg/60 transition hover:bg-fg/[0.06] hover:text-fg cursor-pointer"
+                className="h-9 rounded-full border border-fg/[0.09] bg-fg/[0.04] px-3.5 text-[13px] font-semibold text-fg/70 transition hover:border-fg/20 hover:bg-fg/[0.08] hover:text-fg cursor-pointer"
               >
                 Quitar filtros
               </button>

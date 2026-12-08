@@ -630,6 +630,18 @@ export function rankSources(
       score += healthScore(s);
       if (category) score += intelligenceScoreBonus(s.addonId, category);
 
+      // Preferred providers: Xuper TV is #1 when installed (beats 1080p vs 720p gap), then FuentesTV / AnimesTV;
+      // Torrents: Torrentio #1, then Peerflix ES #2. Language tier still dominates.
+      const addonPref = (s.addonId || s.addonName || '').toLowerCase();
+      if (isDirect) {
+        if (addonPref.includes('xuper')) score += 350;
+        else if (category === 'anime' && (addonPref.includes('animestv') || addonPref.includes('anime'))) score += 200;
+        else if (addonPref.includes('fuentestv')) score += 200;
+      } else {
+        if (addonPref.includes('torrentio')) score += 120;
+        else if (addonPref.includes('peerflix')) score += 60;
+      }
+
       return { ...s, score };
     })
     .sort((a, b) => b.score - a.score);
@@ -639,7 +651,7 @@ export function rankSources(
 }
 
 /** Max sources kept after ranking so multi-plugin searches stay fast and lean on TV and PC. */
-export const MAX_RANKED_SOURCES = 40;
+export const MAX_RANKED_SOURCES = 18;
 /** Guaranteed top torrents preserved per active torrent provider so no single addon crowds out the rest. */
 export const MIN_TORRENTS_PER_PROVIDER = 3;
 
@@ -967,38 +979,18 @@ export function langTier(s: StreamSource, prefs: SourcePrefs): number {
   return n + 3;
 }
 
-/** Direct sources that may jump ahead of torrents: never CAM, never formats auto avoids (HEVC / 10-bit). */
-function promotableDirect(s: StreamSource, prefs: SourcePrefs): boolean {
-  if (!isDirectSource(s) || s.isCam) return false;
-  if (prefs.quality === 'auto' && (s.isHevc || s.isTenBit)) return false;
-  return true;
-}
-
 /**
- * A direct HTTP/HLS stream starts at once (no peers, no piece cache), so it goes before
- * every non-promoted source in the same or a worse language. Language still comes first:
- * a torrent in a better language keeps its place, and everything else keeps its order.
+ * Direct HTTP/HLS streams start at once (no peers, no piece cache), so they always go before
+ * torrents. Relative order is preserved within each group (already ranked by language/quality/health).
  */
-export function promoteDirectSources(scored: StreamSource[], prefs: SourcePrefs): StreamSource[] {
-  const pending = scored.filter((s) => promotableDirect(s, prefs));
-  if (pending.length === 0) return scored;
-  const promotedIds = new Set(pending.map((s) => s.id));
-  const out: StreamSource[] = [];
-  for (const other of scored) {
-    if (promotedIds.has(other.id)) continue;
-    const tier = langTier(other, prefs);
-    for (let i = 0; i < pending.length; ) {
-      if (langTier(pending[i], prefs) <= tier) {
-        out.push(pending[i]);
-        pending.splice(i, 1);
-      } else {
-        i++;
-      }
-    }
-    out.push(other);
+export function promoteDirectSources(scored: StreamSource[], _prefs: SourcePrefs): StreamSource[] {
+  const directs: StreamSource[] = [];
+  const torrents: StreamSource[] = [];
+  for (const s of scored) {
+    (isDirectSource(s) ? directs : torrents).push(s);
   }
-  out.push(...pending);
-  return out;
+  if (directs.length === 0 || torrents.length === 0) return scored;
+  return [...directs, ...torrents];
 }
 
 /** Grace window for slow JS plugins once the first results are in. */
@@ -1023,11 +1015,15 @@ export function autoPickReady(args: {
   msTotal: number;
   capable: boolean;
   maxWaitMs?: number;
+  waitForXuper?: boolean;
 }): boolean {
   if (args.allDone) return true;
   if (args.msTotal >= (args.maxWaitMs ?? AUTO_PICK_MAX_WAIT_MS)) return true;
   const top = args.ranked[0];
   if (!top) return false;
+  // If Xuper TV is installed and still searching, give it up to 5.5 s before settling for another direct source.
+  const topIsXuper = `${top.addonId || ''} ${top.addonName || ''}`.toLowerCase().includes('xuper');
+  if (args.waitForXuper && !topIsXuper && args.msTotal < 5_500) return false;
   if (isDirectSource(top) && !top.isCam && langTier(top, args.prefs) === 0) return true;
   return args.msSinceFirstResult >= directWaitMs(args.capable);
 }

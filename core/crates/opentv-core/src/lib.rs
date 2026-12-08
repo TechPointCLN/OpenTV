@@ -17,6 +17,7 @@ pub mod rpc;
 pub mod safe_http;
 pub mod skip_times;
 pub mod storage;
+pub mod sub_sync;
 pub mod sub_translate;
 pub mod subdl;
 pub mod subtitlecat;

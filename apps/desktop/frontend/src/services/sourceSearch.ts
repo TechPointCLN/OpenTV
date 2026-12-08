@@ -481,6 +481,7 @@ export function describeSearch(
   const allDone = state.stremioDone && state.jsDone;
   // The grace window for slow sites starts once Stremio answered and something is in.
   const graceFrom = state.firstResultAt > 0 && state.stremioDone ? Math.max(state.firstResultAt, state.stremioDoneAt) : 0;
+  const waitForXuper = !state.jsDone && state.pendingJs.some((n) => n.toLowerCase().includes('xuper'));
   const ready = autoPickReady({
     ranked,
     allDone,
@@ -488,6 +489,7 @@ export function describeSearch(
     msSinceFirstResult: graceFrom > 0 ? now - graceFrom : 0,
     msTotal: now - state.startedAt,
     capable,
+    waitForXuper,
   });
   const waiting = state.pendingJs;
   const parts: string[] = [];

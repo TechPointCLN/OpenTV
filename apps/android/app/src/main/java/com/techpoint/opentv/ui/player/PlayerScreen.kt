@@ -186,6 +186,7 @@ fun VodPlayerScreen(
     onSubtitlePreset: (String) -> Unit = {},
     onSubtitleDelay: (Long) -> Unit = {},
     onToggleNightMode: () -> Unit = {},
+    onShowToast: (String) -> Unit = {},
     onBack: () -> Unit,
 ) {
     val ui = LocalOpenTvUi.current
@@ -268,6 +269,7 @@ fun VodPlayerScreen(
     var externalSubs by remember { mutableStateOf<List<ExternalSubtitle>>(emptyList()) }
     var searchingMoreSubs by remember { mutableStateOf(false) }
     var translatingSub by remember { mutableStateOf(false) }
+    var autoSyncingSubtitles by remember { mutableStateOf(false) }
     // External subtitle currently attached (so the panel can mark it as the current choice).
     var activeExternalSubId by remember(episode?.id, initialSource?.id) { mutableStateOf<String?>(null) }
     // Phone "Audio y subtítulos" button: focus returns to it when the panel was opened by keyboard/D-pad.
@@ -526,6 +528,24 @@ fun VodPlayerScreen(
         activePlayedSource = src
         searchError = ""
         activeExternalSubId = null
+        if (src.subtitles.isNotEmpty()) {
+            val bundled = src.subtitles.mapIndexed { idx, s ->
+                ExternalSubtitle(
+                    id = "src_${src.addonId}_$idx",
+                    url = s.url,
+                    lang = s.lang.ifBlank { "es" },
+                    label = s.label.ifBlank {
+                        when {
+                            s.lang.startsWith("es", ignoreCase = true) -> "Español"
+                            s.lang.startsWith("en", ignoreCase = true) -> "Inglés"
+                            else -> s.lang.ifBlank { "Subtítulo" }
+                        }
+                    },
+                    source = src.addonName.ifBlank { "Fuente" },
+                )
+            }
+            externalSubs = SubtitleOrder.merge(bundled, externalSubs)
+        }
         player.playSource(
             source = src,
             rankedSources = ranked,
@@ -1449,6 +1469,7 @@ fun VodPlayerScreen(
                 subtitlePreset = SubtitleLook.presetOf(playbackPrefs.subtitleStyle),
                 subtitleDelayMs = playbackPrefs.subtitleStyle.delayMs,
                 canSyncSubtitles = activeExternalSubId != null && player.hasSyncableExternalSubtitles(),
+                autoSyncingSubtitles = autoSyncingSubtitles,
                 nightMode = playbackPrefs.nightMode,
                 aspectMode = aspectMode,
                 speed = state.speed,
@@ -1475,11 +1496,25 @@ fun VodPlayerScreen(
                     onSubtitleDelay(clamped)
                     player.setSubtitleDelayMs(clamped)
                 },
-                onSyncSubtitleNow = {
-                    val synced = player.syncSubtitleNow()
-                    if (synced != null) {
-                        onSubtitleDelay(synced)
+                onAutoSyncSubtitles = {
+                    if (!autoSyncingSubtitles) {
+                        autoSyncingSubtitles = true
                         showTracksSheet = false
+                        onShowToast("Escuchando 15 s de audio para sincronizar subtítulos…")
+                        scope.launch {
+                            try {
+                                val res = player.autoSyncSubtitles()
+                                res.onSuccess { ms ->
+                                    onSubtitleDelay(ms)
+                                    val sign = if (ms > 0) "+" else ""
+                                    onShowToast("Subtítulos auto-sincronizados ($sign${"%.2f".format(ms / 1000.0)} s)")
+                                }.onFailure { err ->
+                                    onShowToast(err.message ?: "No se pudo sincronizar automáticamente")
+                                }
+                            } finally {
+                                autoSyncingSubtitles = false
+                            }
+                        }
                     }
                 },
                 onToggleNightMode = onToggleNightMode,
@@ -1762,6 +1797,7 @@ private suspend fun searchPlayerSources(
         val now = System.currentTimeMillis()
         if (count > 0 && firstResultAt == 0L) firstResultAt = now
         val allDone = stremioDone && jsDone
+        val waitForXuper = !jsDone && pendingJs.any { it.contains("xuper", ignoreCase = true) }
         val ready = SourceRanker.autoPickReady(
             ranked = ranked,
             allDone = allDone,
@@ -1769,6 +1805,7 @@ private suspend fun searchPlayerSources(
             msSinceFirstResult = if (firstResultAt > 0L && stremioDone) now - firstResultAt else 0L,
             msTotal = now - startedAt,
             isLowMemory = isLowMemory,
+            waitForXuper = waitForXuper,
         )
         if (ready) {
             picked = ranked.firstOrNull()
