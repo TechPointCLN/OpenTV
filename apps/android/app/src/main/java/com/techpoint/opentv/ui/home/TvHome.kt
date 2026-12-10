@@ -104,7 +104,6 @@ import com.techpoint.opentv.core.data.CatalogRepository
 import com.techpoint.opentv.ui.components.FocusMemory
 import com.techpoint.opentv.ui.components.LocalFocusMemory
 import com.techpoint.opentv.ui.components.rememberFocus
-import com.techpoint.opentv.ui.components.TvCenterBringIntoViewSpec
 import com.techpoint.opentv.core.model.HomeTab
 import com.techpoint.opentv.core.model.InstalledPlugin
 import com.techpoint.opentv.core.model.MediaItem
@@ -283,9 +282,16 @@ fun TvHomeCatalog(
         // Target row top = (540 - (header + poster)) / 2 = 162dp from the screen top.
         -((162.dp - listTopPad).roundToPx())
     }
-    // Simple scroll: cancel the previous animation and scroll the focused row into place.
+    // Simple scroll: only move the page when the focused row is not already fully visible.
+    // Re-centring every focus change fought the D-pad and skipped whole rows.
     var rowScrollJob by remember { mutableStateOf<Job?>(null) }
     fun focusRowAt(index: Int) {
+        val info = listState.layoutInfo
+        val row = info.visibleItemsInfo.firstOrNull { it.index == index }
+        val fullyVisible = row != null &&
+            row.offset >= info.viewportStartOffset &&
+            row.offset + row.size <= info.viewportEndOffset
+        if (fullyVisible) return
         rowScrollJob?.cancel()
         rowScrollJob = scope.launch {
             if (index == 0) {
@@ -296,9 +302,14 @@ fun TvHomeCatalog(
         }
     }
 
-    // Focused card stays centred (clamped at both ends), so ← always walks back to the first
-    // poster instead of the focus sliding under the rail and escaping to it.
-    val rowSpec: BringIntoViewSpec = TvCenterBringIntoViewSpec
+    // Focused card scrolls only when it would leave the comfort zone; centring every
+    // poster made the row visibly jump 2-3 cards on fast D-pad presses.
+    val rowSpec: BringIntoViewSpec = remember(density) {
+        RowScrollSpec(
+            lead = with(density) { 28.dp.toPx() },
+            trail = with(density) { 72.dp.toPx() },
+        )
+    }
 
     CompositionLocalProvider(
         LocalBringIntoViewSpec provides NoAutoScrollSpec,
