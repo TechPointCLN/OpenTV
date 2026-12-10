@@ -2,21 +2,15 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Hls from 'hls.js';
 import {
   ArrowLeft,
-  AudioLines,
-  Captions,
   FileUp,
   Languages,
-  ListVideo,
-  Maximize2,
-  Minimize2,
   Moon,
   Pause,
-  PictureInPicture2,
   Play,
   RotateCcw,
   RotateCw,
   Search,
-  Shuffle,
+  Settings,
   SkipForward,
   Volume2,
   VolumeX,
@@ -71,6 +65,7 @@ import {
 } from '../services/subtitleRank';
 import { applyNightModeAudio, disposeNightModeAudio } from '../services/audioNightMode';
 import { SourcePickerModal } from '../components/CommonComponents';
+import { PlayerSettingsPanel, PLAYER_VIDEO_FILTERS, type PlayerVideoFilter } from '../components/PlayerSettingsPanel';
 import { pushNotice, type PlayerNotice } from '../services/playerNotice';
 import {
   autoNextCountdown,
@@ -172,8 +167,6 @@ function waitForFirstFrame(
     video.addEventListener('playing', onReady);
   });
 }
-
-const SPEEDS = [0.75, 1, 1.25, 1.5];
 
 /**
  * Exact 1:1 replica of OpenTV v1 Netflix-style VOD Player (`07-inicio-hero-perfiles.css:191-301`
@@ -376,6 +369,14 @@ export const PlayerScreen: React.FC<PlayerScreenProps> = ({
   const [muted, setMuted] = useState<boolean>(false);
   const systemVolRef = useRef(false);
   const [speed, setSpeed] = useState<number>(1);
+  const [settingsOpen, setSettingsOpen] = useState<boolean>(false);
+  const [loopVideo, setLoopVideo] = useState<boolean>(false);
+  const [sleepMinutes, setSleepMinutes] = useState<number>(0);
+  const [sleepRemainingSec, setSleepRemainingSec] = useState<number>(0);
+  const sleepDeadlineRef = useRef<number>(0);
+  const [aPoint, setAPoint] = useState<number | null>(null);
+  const [bPoint, setBPoint] = useState<number | null>(null);
+  const [videoFilter, setVideoFilter] = useState<PlayerVideoFilter>('normal');
   const [hudVisible, setHudVisible] = useState<boolean>(true);
   // In-player notice (replaces the app's global toast while the player is open).
   const [notice, setNotice] = useState<PlayerNotice | null>(null);
@@ -387,6 +388,46 @@ export const PlayerScreen: React.FC<PlayerScreenProps> = ({
     const t = setTimeout(() => setNotice((cur) => (cur && cur.id === notice.id && cur.until <= Date.now() + 50 ? null : cur)), Math.max(0, notice.until - Date.now()));
     return () => clearTimeout(t);
   }, [notice]);
+
+  // PC-only room settings: loop, sleep timer and A-B repeat.
+  useEffect(() => {
+    const v = videoRef.current;
+    if (v) v.loop = loopVideo;
+  }, [loopVideo, resolvedUrl]);
+
+  useEffect(() => {
+    if (sleepMinutes <= 0) return;
+    const tick = () => {
+      const left = Math.max(0, Math.ceil((sleepDeadlineRef.current - Date.now()) / 1000));
+      setSleepRemainingSec(left);
+      if (left <= 0) {
+        videoRef.current?.pause();
+        setSleepMinutes(0);
+        notify('Temporizador: video pausado');
+      }
+    };
+    tick();
+    const id = setInterval(tick, 1000);
+    return () => clearInterval(id);
+  }, [sleepMinutes, notify]);
+
+  useEffect(() => {
+    const v = videoRef.current;
+    if (!v || aPoint == null || bPoint == null || bPoint <= aPoint) return;
+    const id = setInterval(() => {
+      if (v.paused) return;
+      const current = (compatActive ? compatOffsetRef.current : 0) + v.currentTime;
+      if (current >= bPoint - 0.05) {
+        v.currentTime = Math.max(0, aPoint - (compatActive ? compatOffsetRef.current : 0));
+      }
+    }, 200);
+    return () => clearInterval(id);
+  }, [aPoint, bPoint, compatActive]);
+
+  useEffect(() => {
+    setAPoint(null);
+    setBPoint(null);
+  }, [session.item.id, session.episode?.id]);
   useEffect(() => {
     if (externalNotice?.text) notify(externalNotice.text);
   }, [externalNotice, notify]);
@@ -2172,6 +2213,7 @@ export const PlayerScreen: React.FC<PlayerScreenProps> = ({
       } else if (e.key === 'Escape') {
         e.preventDefault();
         if (sourcesOpen) setSourcesOpen(false);
+        else if (settingsOpen) setSettingsOpen(false);
         // Before the first frame Esc cancels everything and goes back.
         else if (!startedRef.current) onExit();
         else if (audioOpen) setAudioOpen(false);
@@ -2183,7 +2225,7 @@ export const PlayerScreen: React.FC<PlayerScreenProps> = ({
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [applyVolume, audioOpen, dismissNextCard, episodesOpen, isFullscreen, onExit, onToggleFullscreen, playNextEpisode, seekBy, showEndScreen, showNextCard, sourcesOpen, subsOpen, toggleMute, toggleNightMode, togglePiP, togglePlay, volume, wakeHud]);
+  }, [applyVolume, audioOpen, dismissNextCard, episodesOpen, isFullscreen, onExit, onToggleFullscreen, playNextEpisode, seekBy, settingsOpen, showEndScreen, showNextCard, sourcesOpen, subsOpen, toggleMute, toggleNightMode, togglePiP, togglePlay, volume, wakeHud]);
 
   const activeCueText = useMemo(() => {
     if (activeSubId === 'off' || subCues.length === 0) return '';
@@ -2359,6 +2401,7 @@ export const PlayerScreen: React.FC<PlayerScreenProps> = ({
           if (Number.isFinite(d) && d > 0) setDuration(d);
         }}
         className={videoObjectClass}
+        style={{ filter: PLAYER_VIDEO_FILTERS[videoFilter] }}
       />
 
       {/* Seek feedback: "+10 s" on the right, "−10 s" on the left */}
@@ -2678,102 +2721,143 @@ export const PlayerScreen: React.FC<PlayerScreenProps> = ({
             </button>
           </div>
 
-          {/* Right: Speed, Subtitles, Episodes, Sources, PiP, Fullscreen */}
-          <div className="flex items-center justify-end gap-1.5">
+          {/* Right: one settings entry. Every player tool lives in the side panel. */}
+          <div className="flex items-center justify-end">
             <button
               type="button"
               onClick={() => {
-                const next = SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length];
-                setSpeed(next);
-                notify(`Velocidad ${next}x`);
-              }}
-              title="Velocidad"
-              className="flex h-10 min-w-[44px] items-center justify-center rounded-full px-2.5 text-[13.5px] font-bold text-white transition hover:bg-white/14 cursor-pointer"
-            >
-              {speed}x
-            </button>
-
-            {(audioTracks.length > 1 || Boolean(onToggleNightMode)) && (
-              <button
-                type="button"
-                onClick={() => {
-                  setAudioOpen((v) => !v);
-                  setSubsOpen(false);
-                  setEpisodesOpen(false);
-                }}
-                title={nightMode ? 'Audio · Modo Noche activo' : 'Audio'}
-                className={`flex h-11 w-11 items-center justify-center rounded-full transition hover:bg-white/14 cursor-pointer ${
-                  audioOpen || nightMode ? 'bg-white/18 text-white' : 'text-white/90'
-                }`}
-              >
-                <AudioLines className="h-5 w-5" />
-              </button>
-            )}
-
-            <button
-              type="button"
-              onClick={() => {
-                setSubsOpen((v) => !v);
+                setSettingsOpen((v) => !v);
                 setAudioOpen(false);
+                setSubsOpen(false);
                 setEpisodesOpen(false);
+                setSourcesOpen(false);
+                wakeHud();
               }}
-              title="Subtítulos (C)"
-              className={`relative flex h-11 w-11 items-center justify-center rounded-full transition hover:bg-white/14 cursor-pointer ${
-                subsOpen ? 'bg-white/18 text-white' : 'text-white/90'
+              title="Ajustes de reproducción"
+              aria-label="Ajustes de reproducción"
+              className={`flex h-11 w-11 items-center justify-center rounded-full transition hover:bg-white/14 cursor-pointer ${
+                settingsOpen ? 'bg-white text-black' : 'text-white/90'
               }`}
             >
-              <Captions className="h-5 w-5" />
-              {activeSubId !== 'off' && !subsOpen && (
-                <span className="absolute right-2 bottom-2 h-1.5 w-1.5 rounded-full" style={{ backgroundColor: 'var(--ot-accent)' }} />
-              )}
-            </button>
-
-            {allEpisodes.length > 0 && (
-              <button
-                type="button"
-                onClick={() => {
-                  setEpisodesOpen((v) => !v);
-                  setSubsOpen(false);
-                }}
-                title="Episodios"
-                className="flex h-11 w-11 items-center justify-center rounded-full text-white/90 transition hover:bg-white/14 cursor-pointer"
-              >
-                <ListVideo className="h-5 w-5" />
-              </button>
-            )}
-
-            {!offlineUrl && !session.item.id.startsWith('local:') && (
-              <button
-                type="button"
-                onClick={() => setSourcesOpen(true)}
-                title="Buscar fuentes"
-                className="flex h-11 w-11 items-center justify-center rounded-full text-white/90 transition hover:bg-white/14 cursor-pointer"
-              >
-                <Shuffle className="h-5 w-5" />
-              </button>
-            )}
-
-
-            <button
-              type="button"
-              onClick={() => void togglePiP()}
-              title="Ventana flotante (P)"
-              className="flex h-11 w-11 items-center justify-center rounded-full text-white/90 transition hover:bg-white/14 cursor-pointer"
-            >
-              <PictureInPicture2 className="h-5 w-5" />
-            </button>
-
-            <button
-              type="button"
-              onClick={onToggleFullscreen}
-              title="Pantalla completa (F)"
-              className="flex h-11 w-11 items-center justify-center rounded-full text-white/90 transition hover:bg-white/14 cursor-pointer"
-            >
-              {isFullscreen ? <Minimize2 className="h-5 w-5" /> : <Maximize2 className="h-5 w-5" />}
+              <Settings className="h-5 w-5" />
             </button>
           </div>
         </div>
       </div>
+
+      {/* One PC-only settings drawer replaces the individual player buttons. */}
+      <PlayerSettingsPanel
+        open={settingsOpen}
+        onClose={() => setSettingsOpen(false)}
+        speed={speed}
+        onSpeedChange={(v) => {
+          setSpeed(v);
+          notify(`Velocidad ${v}x`);
+        }}
+        loop={loopVideo}
+        onLoopChange={setLoopVideo}
+        sleepMinutes={sleepMinutes}
+        sleepRemainingSec={sleepRemainingSec}
+        onSleepChange={(minutes) => {
+          if (minutes <= 0) {
+            sleepDeadlineRef.current = 0;
+            setSleepMinutes(0);
+            setSleepRemainingSec(0);
+            notify('Temporizador desactivado');
+            return;
+          }
+          sleepDeadlineRef.current = Date.now() + minutes * 60_000;
+          setSleepRemainingSec(minutes * 60);
+          setSleepMinutes(minutes);
+          notify(`Temporizador: ${minutes} min`);
+        }}
+        aPoint={aPoint}
+        bPoint={bPoint}
+        onSetA={() => {
+          const t = currentTimeRef.current;
+          setAPoint(t);
+          if (bPoint != null && bPoint <= t) setBPoint(null);
+          notify('Punto A marcado');
+        }}
+        onSetB={() => {
+          const t = currentTimeRef.current;
+          if (aPoint == null) {
+            notify('Marca primero el punto A');
+            return;
+          }
+          if (t <= aPoint) {
+            notify('El punto B debe estar después de A');
+            return;
+          }
+          setBPoint(t);
+          notify('Repetición A-B activada');
+        }}
+        onClearAB={() => {
+          setAPoint(null);
+          setBPoint(null);
+          notify('Repetición A-B desactivada');
+        }}
+        screenFit={screenFit}
+        onScreenFitChange={(fit) => {
+          setScreenFit(fit);
+          notify(fit === 'cover' ? 'Aspecto: rellenar' : fit === 'stretch' ? 'Aspecto: estirar' : 'Aspecto: ajustar');
+        }}
+        videoFilter={videoFilter}
+        onVideoFilterChange={setVideoFilter}
+        audioLabel={
+          audioTracks[activeAudioIdx]?.label ||
+          audioTracks[activeAudioIdx]?.lang ||
+          'Original'
+        }
+        onOpenAudio={() => {
+          setSettingsOpen(false);
+          setAudioOpen(true);
+          setSubsOpen(false);
+          setEpisodesOpen(false);
+          setSourcesOpen(false);
+        }}
+        subtitleLabel={
+          activeSubId === 'off'
+            ? 'Desactivados'
+            : allSubs.find((s) => s.id === activeSubId)?.label || 'Activo'
+        }
+        onOpenSubtitles={() => {
+          setSettingsOpen(false);
+          setSubsOpen(true);
+          setAudioOpen(false);
+          setEpisodesOpen(false);
+          setSourcesOpen(false);
+        }}
+        nightMode={nightMode}
+        onToggleNightMode={onToggleNightMode ? toggleNightMode : undefined}
+        onOpenEpisodes={
+          allEpisodes.length > 0
+            ? () => {
+                setSettingsOpen(false);
+                setEpisodesOpen(true);
+                setSubsOpen(false);
+                setAudioOpen(false);
+              }
+            : undefined
+        }
+        onOpenSources={
+          !offlineUrl && !session.item.id.startsWith('local:')
+            ? () => {
+                setSettingsOpen(false);
+                setSourcesOpen(true);
+              }
+            : undefined
+        }
+        onTogglePiP={() => {
+          setSettingsOpen(false);
+          void togglePiP();
+        }}
+        onToggleFullscreen={() => {
+          setSettingsOpen(false);
+          onToggleFullscreen();
+        }}
+        isFullscreen={isFullscreen}
+      />
 
       {/* Audio Drawer (Night Mode + Multi-audio tracks) */}
       {audioOpen && (audioTracks.length > 0 || Boolean(onToggleNightMode)) && (
