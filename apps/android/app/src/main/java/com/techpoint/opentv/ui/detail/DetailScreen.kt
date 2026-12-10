@@ -910,9 +910,9 @@ private fun DetailPreviewCard(
             .clickable(enabled = canPlay, onClick = onPlay),
     ) {
         OpenTvImage(
-            url = url,
+            url = hdBackdropUrl(url),
             contentDescription = title,
-            targetWidthPx = 960,
+            targetWidthPx = 1440,
             modifier = Modifier.fillMaxSize(),
         )
         if (canPlay) {

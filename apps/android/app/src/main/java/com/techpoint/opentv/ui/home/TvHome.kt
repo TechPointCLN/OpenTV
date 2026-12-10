@@ -556,13 +556,14 @@ fun TvPosterCard(
     )
     val shape = RoundedCornerShape(8.dp)
     val fr = remember { FocusRequester() }
-    // The target card usually already exists when another one is removed. Keying the
-    // effect to restoreFocus (not Unit) is what moves focus to it instead of letting
-    // Compose fall back to the hero.
+    // The target card usually already exists when another one is removed. Retry a few
+    // frames: a card can still be laying out when the removal state lands.
     LaunchedEffect(restoreFocus) {
-        if (restoreFocus) {
-            delay(60L)
+        if (!restoreFocus) return@LaunchedEffect
+        repeat(10) {
+            if (focused) return@LaunchedEffect
             runCatching { fr.requestFocus() }
+            delay(60L)
         }
     }
     val rowMemory = LocalRowFocusMemory.current
@@ -681,13 +682,14 @@ private fun TvContinueCard(
     )
     val shape = RoundedCornerShape(8.dp)
     val fr = remember { FocusRequester() }
-    // The target card usually already exists when another one is removed. Keying the
-    // effect to restoreFocus (not Unit) is what moves focus to it instead of letting
-    // Compose fall back to the hero.
+    // The target card usually already exists when another one is removed. Retry a few
+    // frames: a card can still be laying out when the removal state lands.
     LaunchedEffect(restoreFocus) {
-        if (restoreFocus) {
-            delay(60L)
+        if (!restoreFocus) return@LaunchedEffect
+        repeat(10) {
+            if (focused) return@LaunchedEffect
             runCatching { fr.requestFocus() }
+            delay(60L)
         }
     }
     val rowMemory = LocalRowFocusMemory.current

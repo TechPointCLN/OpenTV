@@ -2,7 +2,7 @@
 
 Reproductor de streaming multiplataforma **sin contenido propio**. Las películas, series y anime vienen de **plugins compatibles con Stremio** y de **plugins comunitarios JS** (`kino-plugin.json`) que corren aislados. La TV en vivo viene de **listas M3U** con guía EPG.
 
-> Esta es la **v3.0.8** (Tauri + Kotlin nativo + núcleo Rust). La v1 queda en la rama [`legacy`](../../tree/legacy) y en la etiqueta `v1-legacy`.
+> Esta es la **v3.0.9** (Tauri + Kotlin nativo + núcleo Rust). La v1 queda en la rama [`legacy`](../../tree/legacy) y en la etiqueta `v1-legacy`.
 
 | PC (Windows) | Android TV / Fire TV |
 |---|---|
@@ -11,6 +11,11 @@ Reproductor de streaming multiplataforma **sin contenido propio**. Las película
 | ![Audio y subtítulos en TV](docs/screenshots/v2/tv-reproductor-audio-subtitulos.jpg) | ![TV en vivo en PC](docs/screenshots/v2/pc-tv-en-vivo.jpg) |
 
 Más capturas en [`docs/screenshots/v2/`](docs/screenshots/v2/).
+
+## Novedades 3.0.9
+
+- **Borrar en Seguir viendo:** el foco pasa al siguiente o anterior elemento restante, con reintento durante la animación; solo va al póster principal si la fila queda vacía.
+- **Fondos en alta definición:** la imagen de fondo de la ficha y la pantalla de carga usan la versión **1920 px** en Android TV/Fire TV y PC, en lugar de 1280 px.
 
 ## Novedades 3.0.8
 

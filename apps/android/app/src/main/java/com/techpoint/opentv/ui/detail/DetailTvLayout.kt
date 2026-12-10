@@ -111,6 +111,10 @@ private val TvSeasonShape = RoundedCornerShape(9.dp)
 private val TvThumbShape = RoundedCornerShape(10.dp)
 private val TvSidePad = 60.dp
 
+/** TMDB serves w1280 in the catalog; the TV backdrop uses the 1920 rendition. */
+internal fun hdBackdropUrl(url: String): String =
+    url.replace(Regex("^(https://image\\.tmdb\\.org/t/p/)w\\d+/", RegexOption.IGNORE_CASE), "$1w1920/")
+
 /**
  * OpenTV v1 TV-mode detail ("ficha"): a static screen with the title art on the
  * right blended into the canvas, text + action buttons on the left, and one lower
@@ -212,9 +216,9 @@ internal fun DetailTvContent(
                 .height(354.5.dp),
         ) {
             OpenTvImage(
-                url = item.backdrop.ifBlank { item.poster },
+                url = hdBackdropUrl(item.backdrop.ifBlank { item.poster }),
                 contentDescription = null,
-                targetWidthPx = 1280,
+                targetWidthPx = 1920,
                 modifier = Modifier.fillMaxSize(),
             )
             val detailBg = TvBg

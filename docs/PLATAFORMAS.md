@@ -1,4 +1,4 @@
-# Plataformas y arquitectura de OpenTV v3.0.8
+# Plataformas y arquitectura de OpenTV v3.0.9
 
 ## 1. Núcleo unificado en Rust (`core/`)
 
@@ -56,6 +56,10 @@ Todo el backend vive una sola vez en `core/crates/opentv-core`:
 - Sin `fromContinue`, `DetailScreen` ignora el progreso para elegir temporada/episodio: carga la primera temporada, `resumeTarget` queda en `null`, el botón dice **Reproducir** y la fila de episodios arranca en el episodio 1.
 - Con `fromContinue`, se conserva el comportamiento de reanudar: temporada del progreso, episodio enfocado y botón **Reanudar**.
 - `DetailTvContent` reinicia `relListState` en cada `item.id` para que **Quizás te guste** empiece en el primer póster; el foco del episodio solo se pide cuando hay `resumeTarget` de Seguir viendo.
+
+### Foco e imágenes (3.0.9)
+- `TvContinueCard` reintenta `requestFocus()` durante varios frames si el elemento destino aún se está colocando después de borrar; solo si no queda ninguno, el padre enfoca el héroe.
+- Los backdrops de ficha y las pantallas de carga piden la rendición **w1920** de TMDB y se decodifican a 1920 px (antes 1280/960). PC aplica el mismo cambio en `DetailScreen.tsx` y `PlayerScreen.tsx`.
 
 ### Reproductor de PC
 - Nuevo `PlayerSettingsPanel.tsx`: un único engranaje abre un panel con navegación interna para reproducción, video, audio/subtítulos y herramientas. Usa blanco/negro/grises, sin acento rojo.

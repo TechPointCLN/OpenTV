@@ -1,5 +1,16 @@
 # Cambios
 
+## 3.0.9 — Foco al borrar y fondos en HD (2026-12-10)
+
+### Android TV / Fire TV
+- **Borrar en Seguir viendo:** si quedan elementos, el foco pasa al siguiente o anterior y se reintenta durante la animación; el póster principal solo recupera el foco cuando la fila queda vacía.
+- **Fondo de la ficha en HD:** el backdrop de Android TV/Fire TV usa la rendición de 1920 px de TMDB.
+- **Pantalla de carga en HD:** la imagen de fondo del reproductor y la pantalla de preparación usan 1920 px.
+
+### Windows PC
+- **Fondo de la ficha en HD:** el arte lateral de la ficha usa 1920 px.
+- **Pantalla de carga en HD:** la imagen de fondo del reproductor usa 1920 px.
+
 ## 3.0.8 — La ficha normal empieza desde el principio (2026-12-10)
 
 ### Android TV / Fire TV

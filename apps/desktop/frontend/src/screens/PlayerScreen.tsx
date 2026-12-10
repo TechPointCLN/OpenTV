@@ -533,8 +533,8 @@ export const PlayerScreen: React.FC<PlayerScreenProps> = ({
   const titleHeading = episode ? `${item.title} · T${episode.season} E${episode.number}` : item.title;
   const loadingArt = useMemo(() => {
     const raw = item.backdrop || item.poster || '';
-    const hd = raw.replace(/^(https:\/\/image\.tmdb\.org\/t\/p\/)w\d+\//i, '$1w1280/');
-    return resizedImageUrl(hd, 1280);
+    const hd = raw.replace(/^(https:\/\/image\.tmdb\.org\/t\/p\/)w\d+\//i, '$1w1920/');
+    return resizedImageUrl(hd, 1920);
   }, [item.backdrop, item.poster]);
 
   // Windows media overlay (WebView2 feeds it from the page's media session): show the

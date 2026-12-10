@@ -204,7 +204,12 @@ export const DetailScreen: React.FC<DetailScreenProps> = ({
   const lite = isLiteMode();
   // Lite mode skips the big backdrop: the title opens with text only.
   const artSrc = useMemo(
-    () => (lite ? '' : resizedImageUrl(item.backdrop || item.poster, 1280)),
+    () => {
+      if (lite) return '';
+      const raw = item.backdrop || item.poster;
+      const hd = raw.replace(/^(https:\/\/image\.tmdb\.org\/t\/p\/)w\d+\//i, '$1w1920/');
+      return resizedImageUrl(hd, 1920);
+    },
     [item.backdrop, item.poster, lite],
   );
   // Same width as the poster cards, so the file is usually already in the browser cache.
