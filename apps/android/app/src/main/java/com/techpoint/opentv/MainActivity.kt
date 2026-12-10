@@ -125,7 +125,7 @@ import kotlinx.serialization.json.put
 
 sealed interface AppRoute {
     data object Home : AppRoute
-    data class Detail(val item: MediaItem) : AppRoute
+    data class Detail(val item: MediaItem, val fromContinue: Boolean = false) : AppRoute
     data class VodPlayer(
         val item: MediaItem,
         val episode: Episode?,
@@ -556,7 +556,7 @@ private fun OpenTvRootScreen(
     fun openResumeDetail(entry: WatchProgress) {
         push(
             AppRoute.Detail(
-                MediaItem(
+                item = MediaItem(
                     id = entry.itemId,
                     type = entry.type,
                     title = entry.title,
@@ -564,6 +564,7 @@ private fun OpenTvRootScreen(
                     backdrop = entry.backdrop,
                     isAnime = entry.type == "anime",
                 ),
+                fromContinue = true,
             ),
         )
     }
@@ -788,6 +789,7 @@ private fun OpenTvRootScreen(
             is AppRoute.Detail -> {
                 DetailScreen(
                     initialItem = route.item,
+                    fromContinue = route.fromContinue,
                     stremio = app.stremio,
                     jsPlugins = app.jsPlugins,
                     plugins = persisted.plugins,

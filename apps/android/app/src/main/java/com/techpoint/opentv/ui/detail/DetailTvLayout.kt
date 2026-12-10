@@ -157,6 +157,11 @@ internal fun DetailTvContent(
     val epListState = rememberLazyListState()
     val relListState = rememberLazyListState()
 
+    // A newly opened ficha always starts "Quizás te guste" on its first poster.
+    LaunchedEffect(item.id) {
+        runCatching { relListState.scrollToItem(0) }
+    }
+
     // Initial focus on "Reproducir" (or "Ir a Plugins") once the first frame is laid out.
     LaunchedEffect(item.id) {
         withFrameNanos { }
@@ -166,11 +171,17 @@ internal fun DetailTvContent(
     // The row starts on the resume episode (OK on "Reanudar" still plays it; Down lands on its card).
     LaunchedEffect(selectedSeason, seasonEpisodes, resumeTarget) {
         val target = resumeTarget?.episode
-        val idx = if (target != null && target.season == selectedSeason) {
-            seasonEpisodes.indexOfFirst { it.number == target.number }.coerceAtLeast(0)
+        val targetInSeason = target != null && target.season == selectedSeason
+        val idx = if (targetInSeason) {
+            seasonEpisodes.indexOfFirst { it.number == target?.number }.coerceAtLeast(0)
         } else 0
         lastEpIndex = idx
         runCatching { epListState.scrollToItem(idx) }
+        // Only "Seguir viendo" focuses a concrete episode. A normal ficha keeps the
+        // initial focus on Reproducir and the episode row starts at episode 1.
+        if (targetInSeason) {
+            epFocus.focusSoon(frames = 6)
+        }
     }
 
     Box(

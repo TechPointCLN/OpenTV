@@ -2,7 +2,7 @@
 
 Reproductor de streaming multiplataforma **sin contenido propio**. Las películas, series y anime vienen de **plugins compatibles con Stremio** y de **plugins comunitarios JS** (`kino-plugin.json`) que corren aislados. La TV en vivo viene de **listas M3U** con guía EPG.
 
-> Esta es la **v3.0.7** (Tauri + Kotlin nativo + núcleo Rust). La v1 queda en la rama [`legacy`](../../tree/legacy) y en la etiqueta `v1-legacy`.
+> Esta es la **v3.0.8** (Tauri + Kotlin nativo + núcleo Rust). La v1 queda en la rama [`legacy`](../../tree/legacy) y en la etiqueta `v1-legacy`.
 
 | PC (Windows) | Android TV / Fire TV |
 |---|---|
@@ -11,6 +11,12 @@ Reproductor de streaming multiplataforma **sin contenido propio**. Las película
 | ![Audio y subtítulos en TV](docs/screenshots/v2/tv-reproductor-audio-subtitulos.jpg) | ![TV en vivo en PC](docs/screenshots/v2/pc-tv-en-vivo.jpg) |
 
 Más capturas en [`docs/screenshots/v2/`](docs/screenshots/v2/).
+
+## Novedades 3.0.8
+
+- **Ficha abierta normalmente:** siempre empieza en **Temporada 1, Episodio 1**, con la fila de episodios y **Quizás te guste** desde el primer elemento. El foco queda en **Reproducir**.
+- **Seguir viendo:** es la única entrada que salta a la temporada del episodio guardado y enfoca ese episodio.
+- **Sin desplazamientos heredados:** al abrir otra película o serie, las filas de episodios y recomendaciones vuelven al inicio.
 
 ## Novedades 3.0.7
 

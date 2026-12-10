@@ -1,4 +1,4 @@
-# Plataformas y arquitectura de OpenTV v3.0.7
+# Plataformas y arquitectura de OpenTV v3.0.8
 
 ## 1. Núcleo unificado en Rust (`core/`)
 
@@ -50,6 +50,12 @@ Todo el backend vive una sola vez en `core/crates/opentv-core`:
 - La fila reserva 20 dp verticales extra y centra las tarjetas para que el zoom de foco 1.08× no recorte el marco blanco.
 - Esto evita que el foco salte 2–3 pósters o filas completas al pulsar rápido y que el primer póster quede debajo de la barra lateral al volver desde la derecha.
 - Al borrar una tarjeta de Seguir viendo, `pendingContinueFocus` apunta a la siguiente o anterior; `TvContinueCard` usa `LaunchedEffect(restoreFocus)` para reclamar el foco aunque la tarjeta ya estuviera compuesta. El póster principal solo recupera el foco cuando la fila queda vacía.
+
+### Entrada a la ficha (3.0.8)
+- `AppRoute.Detail` lleva `fromContinue`; solo `openResumeDetail` lo activa.
+- Sin `fromContinue`, `DetailScreen` ignora el progreso para elegir temporada/episodio: carga la primera temporada, `resumeTarget` queda en `null`, el botón dice **Reproducir** y la fila de episodios arranca en el episodio 1.
+- Con `fromContinue`, se conserva el comportamiento de reanudar: temporada del progreso, episodio enfocado y botón **Reanudar**.
+- `DetailTvContent` reinicia `relListState` en cada `item.id` para que **Quizás te guste** empiece en el primer póster; el foco del episodio solo se pide cuando hay `resumeTarget` de Seguir viendo.
 
 ### Reproductor de PC
 - Nuevo `PlayerSettingsPanel.tsx`: un único engranaje abre un panel con navegación interna para reproducción, video, audio/subtítulos y herramientas. Usa blanco/negro/grises, sin acento rojo.

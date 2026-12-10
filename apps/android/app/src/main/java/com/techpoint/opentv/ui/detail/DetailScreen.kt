@@ -140,6 +140,7 @@ internal fun formatResumeTime(ms: Long): String {
 @Composable
 fun DetailScreen(
     initialItem: MediaItem,
+    fromContinue: Boolean = false,
     stremio: StremioClient,
     jsPlugins: JsPluginHost,
     plugins: List<InstalledPlugin>,
@@ -189,7 +190,7 @@ fun DetailScreen(
 
     LaunchedEffect(initialItem.id) {
         loadingMeta = true
-        val savedEp = watchProgress.firstOrNull { it.itemId == initialItem.id && it.season > 0 }
+        val savedEp = if (!fromContinue) null else watchProgress.firstOrNull { it.itemId == initialItem.id && it.season > 0 }
         // A finished episode resumes on the next one, which may open the next season.
         val resumeSeason = when {
             savedEp == null -> 0
@@ -424,8 +425,8 @@ fun DetailScreen(
 
     // Episode to resume: the one played last (any number), or the next one after a finished
     // episode. Same rule as PC (continueWatching.ts).
-    val resumeTarget = remember(detail.episodes, watchProgress, item.id) {
-        if (!item.isSeries) null else resumeEpisodeOf(watchProgress, item.id, detail.episodes)
+    val resumeTarget = remember(detail.episodes, watchProgress, item.id, fromContinue) {
+        if (!fromContinue || !item.isSeries) null else resumeEpisodeOf(watchProgress, item.id, detail.episodes)
     }
     val defaultEpisode = remember(detail, selectedSeason, resumeTarget) {
         if (!item.isSeries) null
@@ -448,8 +449,8 @@ fun DetailScreen(
     val hPad = if (ui.isTv) 44.dp else 18.dp
 
     // Saved, unfinished progress for the title (or the episode "Reproducir" would play).
-    val resumeEntry = remember(item.id, watchProgress, defaultEpisode) {
-        watchProgress.firstOrNull {
+    val resumeEntry = remember(item.id, watchProgress, defaultEpisode, fromContinue) {
+        if (!fromContinue) null else watchProgress.firstOrNull {
             it.itemId == item.id && !it.isFinished && it.positionMs > 0L &&
                 (defaultEpisode == null || (it.season == defaultEpisode.season && it.episode == defaultEpisode.number))
         }

@@ -1,5 +1,13 @@
 # Cambios
 
+## 3.0.8 — La ficha normal empieza desde el principio (2026-12-10)
+
+### Android TV / Fire TV
+- **Ficha normal:** abre siempre en **Temporada 1, Episodio 1**, con la fila de episodios desde el inicio y el foco en **Reproducir**. Ya no salta a la temporada/episodio guardado por tener progreso.
+- **Quizás te guste:** cada ficha nueva reinicia la fila de recomendaciones en el primer póster.
+- **Seguir viendo:** única ruta que selecciona la temporada guardada y enfoca el episodio correspondiente.
+- Se conserva el arreglo de recorte de pósters y la navegación D-pad de 3.0.7.
+
 ## 3.0.7 — Recorte de pósters en TV corregido (2026-12-10)
 
 ### Android TV / Fire TV
