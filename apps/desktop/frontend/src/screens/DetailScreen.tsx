@@ -137,6 +137,8 @@ export const DetailScreen: React.FC<DetailScreenProps> = ({
   const [pickerEp, setPickerEp] = useState<Episode | null>(null);
   /** Unsubscribes the picker from the running source search. */
   const unwatchRef = useRef<(() => void) | null>(null);
+  /** Coalesces partial source rankings so the picker does not re-render on every plugin answer. */
+  const rankTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const activeSearchRef = useRef<SourceSearch | null>(null);
   const activeProviders = useMemo(
     () =>
@@ -148,6 +150,10 @@ export const DetailScreen: React.FC<DetailScreenProps> = ({
   const stopWatching = useCallback(() => {
     unwatchRef.current?.();
     unwatchRef.current = null;
+    if (rankTimerRef.current !== null) {
+      clearTimeout(rankTimerRef.current);
+      rankTimerRef.current = null;
+    }
   }, []);
 
   // Esc closes the open overlay first (capture phase, before App's "leave the title" shortcut).
@@ -336,17 +342,41 @@ export const DetailScreen: React.FC<DetailScreenProps> = ({
     setLoadingSources(!search.done);
     setHasMoreWaves(search.state.hasMoreWaves);
     return new Promise((resolve) => {
-      unwatchRef.current = search.subscribe((st) => {
-        const ranked = rankSources(
-          st.raw,
+      let latestRaw: Parameters<typeof rankSources>[0] = [];
+      let lastRankAt = 0;
+      const rankNow = () =>
+        rankSources(
+          latestRaw,
           forTitle(sourcePrefs, item),
           ep !== null,
           undefined,
           runtimeMinutesOf(item, ep),
           category,
         );
-        setSources(ranked);
+      const publish = (immediate: boolean): StreamSource[] | null => {
+        if (immediate) {
+          if (rankTimerRef.current !== null) {
+            clearTimeout(rankTimerRef.current);
+            rankTimerRef.current = null;
+          }
+          lastRankAt = Date.now();
+          const ranked = rankNow();
+          setSources(ranked);
+          return ranked;
+        }
+        if (rankTimerRef.current !== null) return null;
+        const wait = Math.max(0, 200 - (Date.now() - lastRankAt));
+        rankTimerRef.current = setTimeout(() => {
+          rankTimerRef.current = null;
+          lastRankAt = Date.now();
+          setSources(rankNow());
+        }, wait);
+        return null;
+      };
+      unwatchRef.current = search.subscribe((st) => {
+        latestRaw = st.raw;
         const done = st.stremioDone && st.jsDone;
+        const ranked = publish(done);
         setLoadingSources(!done);
         setHasMoreWaves(st.hasMoreWaves);
         if (!done) return;
@@ -356,7 +386,7 @@ export const DetailScreen: React.FC<DetailScreenProps> = ({
           const shown = st.failures.slice(0, 2).map((f) => f.message).join(' · ');
           onToast(st.failures.length > 2 ? `${shown} (+${st.failures.length - 2})` : shown);
         }
-        resolve(ranked);
+        resolve(ranked || rankNow());
       });
     });
   };

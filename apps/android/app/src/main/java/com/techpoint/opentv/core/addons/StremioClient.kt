@@ -812,12 +812,15 @@ class StremioClient(
                     val sUrl = o.str("url")
                     if (!sUrl.startsWith("http")) return@mapIndexedNotNull null
                     val lang = o.str("lang").lowercase(Locale.ROOT)
+                    val fpsMilli = (o["fpsMilli"] as? JsonPrimitive)?.contentOrNull?.toDoubleOrNull() ?: 0.0
                     ExternalSubtitle(
                         id = "${plugin.id}_$idx",
                         url = sUrl,
                         lang = lang,
                         label = langDisplayName(lang),
                         source = plugin.name,
+                        release = o.str("movieReleaseName").ifBlank { o.str("subtitleFileName") }.trim(),
+                        fps = if (fpsMilli > 0) fpsMilli / 1000.0 else 0.0,
                     )
                 }
             }
@@ -825,6 +828,30 @@ class StremioClient(
 
         // OpenSubtitles v3 (and other subtitle plugins): Latin-American Spanish, Spanish, English.
         SubtitleOrder.order(jobs.awaitAll().flatten())
+    }
+
+    /**
+     * The Subtitle Database through the Rust core (`tsdbSearch`): free, no API key.
+     * [release] is the active source's file name, used for an exact release lookup.
+     */
+    suspend fun fetchTsdb(item: MediaItem, episode: Episode?, release: String = ""): List<ExternalSubtitle> {
+        val imdb = item.imdbId
+        if (!imdb.startsWith("tt")) return emptyList()
+        val res = runCatching {
+            RustServiceBridge.callRpc(
+                "tsdbSearch",
+                buildJsonObject {
+                    put("imdbId", imdb)
+                    put("kind", if (item.isSeries) "series" else "movie")
+                    put("release", release.trim())
+                    if (episode != null) {
+                        put("season", episode.season)
+                        put("episode", episode.number)
+                    }
+                },
+            )
+        }.getOrNull() ?: return emptyList()
+        return SubtitleOrder.parseTsdb(res)
     }
 
     /**

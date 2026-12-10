@@ -315,6 +315,20 @@ object JsPluginMatch {
         }
     }
 
+    /**
+     * Title the ranker reads. Some plugins (Xuper <= 1.0.5) already put the quality in
+     * `label`, so append it only when the label does not carry it ("720p · 720p" bug).
+     */
+    fun sourceTitle(label: String, lang: String, quality: String): String {
+        val q = quality.trim()
+        val langText = langWord(lang)
+        return listOf(
+            label,
+            langText.takeIf { it.isNotEmpty() && !label.contains(it, ignoreCase = true) }.orEmpty(),
+            q.takeIf { it.isNotEmpty() && it != "auto" && !label.contains(it, ignoreCase = true) }.orEmpty(),
+        ).filter { it.isNotEmpty() }.joinToString(" · ")
+    }
+
     fun failureMessage(pluginName: String, code: String, message: String, userMessage: String): String {
         val reason = when {
             userMessage.isNotBlank() -> userMessage.trim()

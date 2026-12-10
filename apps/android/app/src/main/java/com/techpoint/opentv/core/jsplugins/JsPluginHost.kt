@@ -394,11 +394,8 @@ class JsPluginHost(
                 addonName = plugin.name,
                 name = plugin.name,
                 // The ranker reads language/quality from these words ("Latino · fastream", "1080p").
-                title = listOf(
-                    s.label,
-                    JsPluginMatch.langWord(s.lang).takeIf { w -> w.isNotEmpty() && !s.label.contains(w, ignoreCase = true) }.orEmpty(),
-                    s.quality.takeIf { it != "auto" }.orEmpty(),
-                ).filter { it.isNotEmpty() }.joinToString(" · "),
+                // A plugin may already include the quality in its label; never repeat it.
+                title = JsPluginMatch.sourceTitle(s.label, s.lang, s.quality),
                 url = s.url,
                 filename = if (s.mime.contains("mp4", ignoreCase = true)) "stream.mp4" else "",
                 headers = JsPluginMatch.withRequestLanguage(s.headers, s.url, langByDomain),

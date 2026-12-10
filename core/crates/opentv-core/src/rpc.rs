@@ -606,6 +606,7 @@ pub async fn dispatch(state: &ServiceState, method: &str, params: &Value) -> Val
         }
 
         "subdlSearch" => ok(state.subdl.search(params, &base_url).await),
+        "tsdbSearch" => ok(state.tsdb.search(params).await),
         "translateSubtitle" => {
             let token = state.config.auth_token.as_deref().unwrap_or("");
             match state.sub_translate.translate(params, &base_url, token).await {

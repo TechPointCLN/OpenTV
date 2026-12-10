@@ -4,20 +4,21 @@ import com.techpoint.opentv.core.model.ExternalSubtitle
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
 import java.util.Locale
 
 /**
  * Order of the external subtitles in the player (embedded tracks are always listed before them):
- * local file, OpenSubtitles v3 (and other subtitle plugins), SubDL, then SubtitleCat last.
- * Inside each source: Latin-American Spanish, other Spanish, English, then the rest.
+ * local file, the best release/FPS match, then OpenSubtitles / The Subtitle Database.
+ * At most 3 Latin-American Spanish, 3 Spanish and 3 English entries are kept.
  */
 object SubtitleOrder {
     const val SOURCE_LOCAL = "Archivo local"
     const val SOURCE_SUBDL = "SubDL"
     const val SOURCE_SUBTITLECAT = "SubtitleCat"
 
-    /** Max entries kept per source, so a long first source never pushes the later ones out. */
-    const val PER_SOURCE = 8
+    /** Max entries kept per language (Latin Spanish, Spanish, English). */
+    const val PER_LANGUAGE = 3
 
     private val LATAM_REGIONS = setOf(
         "419", "mx", "la", "lat", "latam", "us", "ar", "co", "cl", "pe", "ve", "ec", "gt", "cu", "bo",
@@ -78,17 +79,124 @@ object SubtitleOrder {
         return listOf("latino", "es", "en").filterIndexed { rank, _ -> rank in ranks }
     }
 
-    /** Sorted (stable) by source then language, deduplicated by URL, [PER_SOURCE] per source. */
-    fun order(subs: List<ExternalSubtitle>): List<ExternalSubtitle> =
-        subs.distinctBy { it.url }
-            .sortedWith(compareBy<ExternalSubtitle>({ sourceRank(it.source) }, { langRank(it.lang, it.label) }))
-            .groupBy { sourceRank(it.source) to it.source }
-            .values
-            .flatMap { it.take(PER_SOURCE) }
+    /** A real scene/file name, not a generic `stream.mp4` or a UI label like "Xuper · 720p". */
+    fun looksLikeRelease(name: String): Boolean {
+        val episodeOrYear = Regex("""\b(?:s\d{1,2}e\d{1,3}|(?:19|20)\d{2})\b""", RegexOption.IGNORE_CASE)
+            .containsMatchIn(name)
+        val quality = Regex("""\b(?:2160p|1080p|720p|480p)\b""", RegexOption.IGNORE_CASE).containsMatchIn(name)
+        val source = Regex("""\b(?:web[- ]?dl|webrip|bluray|brrip|hdtv|x264|x265|hevc)\b""", RegexOption.IGNORE_CASE)
+            .containsMatchIn(name)
+        return episodeOrYear || (quality && source)
+    }
+
+    /**
+     * One subtitle's match against the active file: embedded/local first, then language,
+     * exact release, shared release tokens, FPS and duration. Keeps only what the viewer
+     * needs (Latin Spanish, Spanish, English) and never the first random file.
+     */
+    fun matchScore(sub: ExternalSubtitle, release: String = "", videoFps: Double = 0.0): Int {
+        if (sub.source == SOURCE_LOCAL || sub.id.startsWith("src_")) return 10_000 - langRank(sub.lang, sub.label)
+        val rank = langRank(sub.lang, sub.label)
+        var score = 300 - rank * 100
+        val subRelease = sub.release.ifBlank { sub.label }
+        val subKey = releaseKey(subRelease)
+        if (release.isNotBlank() && subKey.isNotBlank() && subKey == releaseKey(release)) {
+            score += 600
+        } else {
+            score += minOf(240, sharedTokens(releaseTokens(subRelease), releaseTokens(release)) * 30)
+        }
+        if (sub.fps > 0.0 && videoFps > 0.0) {
+            val diff = kotlin.math.abs(sub.fps - videoFps)
+            if (diff <= 0.05) score += 120 else if (diff > 0.5) score -= 60
+        }
+        return score
+    }
+
+    private fun releaseKey(text: String): String =
+        text.lowercase(Locale.ROOT)
+            .replace(Regex("""\.[a-z0-9]{2,4}$"""), "")
+            .replace(Regex("""[^a-z0-9]+"""), "")
+
+    private fun releaseTokens(text: String): Set<String> {
+        val stop = setOf("the", "and", "with", "spanish", "latino", "espanol", "español", "ingles", "inglés", "sub", "subs", "srt")
+        return text.lowercase(Locale.ROOT)
+            .replace(Regex("""\.[a-z0-9]{2,4}$"""), "")
+            .split(Regex("""[^a-z0-9]+"""))
+            .filter { it.length > 2 && it !in stop }
+            .toSet()
+    }
+
+    private fun sharedTokens(a: Set<String>, b: Set<String>): Int = a.count { it in b }
+
+    /**
+     * Best match first, then language. Embedded/local tracks always come first. At most
+     * [perLanguage] entries per language (Latin Spanish, Spanish, English), so the TV
+     * player panel stays small and fast.
+     */
+    fun order(
+        subs: List<ExternalSubtitle>,
+        release: String = "",
+        perLanguage: Int = PER_LANGUAGE,
+        videoFps: Double = 0.0,
+    ): List<ExternalSubtitle> {
+        val ranked = subs.distinctBy { it.url }
+            .sortedWith(
+                compareByDescending<ExternalSubtitle> { matchScore(it, release, videoFps) }
+                    .thenBy { sourceRank(it.source) },
+            )
+        val counts = IntArray(3)
+        val out = ArrayList<ExternalSubtitle>(minOf(subs.size, perLanguage * 3 + 2))
+        for (sub in ranked) {
+            if (sub.source == SOURCE_LOCAL || sub.id.startsWith("src_")) {
+                out += sub
+                continue
+            }
+            val rank = langRank(sub.lang, sub.label)
+            if (rank > 2) continue
+            if (counts[rank] >= perLanguage) continue
+            counts[rank]++
+            out += sub
+        }
+        return out
+    }
 
     /** Adds a source's results to what the player already lists. */
-    fun merge(current: List<ExternalSubtitle>, added: List<ExternalSubtitle>): List<ExternalSubtitle> =
-        if (added.isEmpty()) current else order(current + added)
+    fun merge(
+        current: List<ExternalSubtitle>,
+        added: List<ExternalSubtitle>,
+        release: String = "",
+        videoFps: Double = 0.0,
+    ): List<ExternalSubtitle> =
+        if (added.isEmpty()) current else order(current + added, release, PER_LANGUAGE, videoFps)
+
+    /**
+     * `tsdbSearch` response -> subtitles. Only http(s) URLs are kept (the core serves them
+     * on 127.0.0.1 through `proxySubtitles`).
+     */
+    fun parseTsdb(res: JsonObject?): List<ExternalSubtitle> {
+        if (res == null) return emptyList()
+        if ((res["available"] as? JsonPrimitive)?.booleanOrNull == false) return emptyList()
+        return MetaJson.arr(res["subtitles"]).mapIndexedNotNull { idx, el ->
+            val o = el as? JsonObject ?: return@mapIndexedNotNull null
+            val url = MetaJson.text(o, "url")
+            if (!url.startsWith("http://") && !url.startsWith("https://")) return@mapIndexedNotNull null
+            val lang = MetaJson.text(o, "lang").lowercase(Locale.ROOT)
+            val label = MetaJson.text(o, "label").ifBlank { lang.uppercase(Locale.ROOT).ifBlank { "Subtítulo" } }
+            ExternalSubtitle(
+                id = MetaJson.text(o, "id").ifBlank { "tsdb_$idx" },
+                url = url,
+                lang = lang,
+                label = label,
+                source = "The Subtitle DB",
+                release = MetaJson.text(o, "release"),
+                fps = num(o, "fps"),
+                durationSec = num(o, "durationSec"),
+            )
+        }
+    }
+
+    private fun num(o: JsonObject, key: String): Double =
+        (o[key] as? JsonPrimitive)?.contentOrNull?.toDoubleOrNull() ?: 0.0
 
     /**
      * `subdlSearch` response -> subtitles; empty on `available:false`, an error or bad entries.

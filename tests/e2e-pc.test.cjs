@@ -5,7 +5,7 @@
  * Verifies:
  *  - Clean startup with zero uncaught errors
  *  - Home screen (no Top 10 rows, no legacy floating hover card)
- *  - Navigation across Películas, Series, Kids, Anime, TV en vivo, Buscar, Plugins & Ajustes
+ *  - Navigation across Películas, Series, Kids, Anime, TV en vivo, Buscar, Fuentes & Ajustes
  *  - Plugin icons present on every card and zero visible "addon" copy
  *  - Mandatory ForceUpdateGate locks the app when a newer version exists, traps Escape, and triggers download
  */
@@ -242,6 +242,15 @@ test.before(async () => {
   await cdpSend('Page.addScriptToEvaluateOnNewDocument', { source: TAURI_MOCK_SCRIPT });
   await cdpSend('Page.navigate', { url: serverUrl });
   await waitFor(`() => document.body && document.body.innerText.includes('Inicio')`, 10_000);
+  // The first-launch post-update notice is intentionally modal; dismiss it before the
+  // navigation assertions so it does not swallow clicks (localStorage is a fresh profile).
+  await new Promise((r) => setTimeout(r, 700));
+  await evalJs(`(() => {
+    const btn = Array.from(document.querySelectorAll('button')).find(b => (b.textContent || '').trim() === 'Entendido');
+    if (btn) btn.click();
+    return Boolean(btn);
+  })()`);
+  await new Promise((r) => setTimeout(r, 300));
 });
 
 test.after(async () => {
@@ -261,7 +270,7 @@ test('E2E Home boots cleanly with Hero, rows and zero Top 10 sections', { skip }
   assert.equal(pageErrors.length, 0, 'No uncaught JS errors on boot: ' + pageErrors.join('; '));
 });
 
-test('E2E Navigation across sections, Plugins icons & Spanish copy compliance', { skip }, async () => {
+test('E2E Navigation across sections, source icons & Spanish copy compliance', { skip }, async () => {
   for (const label of ['Películas', 'Series', 'Kids', 'Anime']) {
     const clicked = await evalJs(`(() => {
       const btn = Array.from(document.querySelectorAll('button')).find(b => b.textContent && b.textContent.trim() === ${JSON.stringify(label)});
@@ -273,7 +282,7 @@ test('E2E Navigation across sections, Plugins icons & Spanish copy compliance', 
     await new Promise((r) => setTimeout(r, 250));
   }
 
-  // Open Plugins via Settings or top bar button
+  // Open Fuentes via Settings or top bar button
   const openedSettings = await evalJs(`(() => {
     const btn = Array.from(document.querySelectorAll('button')).find(b => b.getAttribute('aria-label') === 'Ajustes' || b.title === 'Ajustes');
     if (btn) { btn.click(); return true; }
@@ -281,11 +290,11 @@ test('E2E Navigation across sections, Plugins icons & Spanish copy compliance', 
     return true;
   })()`);
   assert.equal(openedSettings, true);
-  await waitFor(`() => document.body.innerText.includes('Plugins')`, 6_000);
+  await waitFor(`() => document.body.innerText.includes('Fuentes')`, 6_000);
 
-  // Switch to Plugins section inside Settings and open Comunidad tab
+  // Switch to Fuentes section inside Settings and open Comunidad tab
   await evalJs(`(() => {
-    const pBtn = Array.from(document.querySelectorAll('button')).find(b => b.textContent && b.textContent.trim() === 'Plugins');
+    const pBtn = Array.from(document.querySelectorAll('button')).find(b => b.textContent && b.textContent.trim() === 'Fuentes');
     if (pBtn) pBtn.click();
   })()`);
   await waitFor(`() => document.body.innerText.includes('Comunidad')`, 6_000);

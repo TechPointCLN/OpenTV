@@ -28,7 +28,7 @@ class SubtitleOrderTest {
     }
 
     @Test
-    fun `sources go OpenSubtitles, SubDL, then SubtitleCat`() {
+    fun `local file wins, then the best language match, capped per language`() {
         val ordered = SubtitleOrder.order(
             listOf(
                 sub("cat", "es", SubtitleOrder.SOURCE_SUBTITLECAT),
@@ -38,11 +38,11 @@ class SubtitleOrderTest {
                 sub("other", "es", "Otro plugin de subtítulos"),
             ),
         )
-        assertEquals(listOf("local", "os", "other", "dl", "cat"), ordered.map { it.id })
+        assertEquals(listOf("local", "os", "other", "dl"), ordered.map { it.id })
     }
 
     @Test
-    fun `Latin-American Spanish, then Spanish, then English inside each source`() {
+    fun `Latin-American Spanish, then Spanish, then English, capped at three each`() {
         val os = "OpenSubtitles v3"
         val ordered = SubtitleOrder.order(
             listOf(
@@ -56,7 +56,20 @@ class SubtitleOrderTest {
                 sub("dl-lat", "es", SubtitleOrder.SOURCE_SUBDL, label = "Español (Latino)"),
             ),
         )
-        assertEquals(listOf("la", "es", "en", "fr", "dl-mx", "dl-lat", "dl-es", "dl-en"), ordered.map { it.id })
+        assertEquals(
+            listOf("la", "dl-mx", "dl-lat", "es", "dl-es", "en", "dl-en"),
+            ordered.map { it.id },
+        )
+        assertFalse(ordered.any { it.id == "fr" })
+    }
+
+    @Test
+    fun `bundled source subtitles are never dropped by the per-language cap`() {
+        val os = "OpenSubtitles v3"
+        val subs = (1..6).map { sub("os$it", "spa", os) } + sub("src_xuper_0", "es", "Xuper", label = "Español (Xuper)")
+        val ordered = SubtitleOrder.order(subs)
+        assertTrue(ordered.any { it.id == "src_xuper_0" })
+        assertEquals(3, ordered.count { it.source == os })
     }
 
     @Test
@@ -74,12 +87,32 @@ class SubtitleOrderTest {
     }
 
     @Test
-    fun `merge dedupes by URL and caps each source`() {
+    fun `merge dedupes by URL and caps each language`() {
         val many = (1..12).map { sub("os$it", "eng", "OpenSubtitles v3") }
         val merged = SubtitleOrder.merge(many, listOf(sub("os1", "eng", "OpenSubtitles v3"), sub("cat", "es", SubtitleOrder.SOURCE_SUBTITLECAT)))
-        assertEquals(SubtitleOrder.PER_SOURCE + 1, merged.size)
-        assertEquals("cat", merged.last().id)
+        assertEquals(4, merged.size)
+        assertEquals("cat", merged.first().id)
+        assertEquals(3, merged.count { it.source == "OpenSubtitles v3" })
         assertEquals(many, SubtitleOrder.merge(many, emptyList()))
+    }
+
+    @Test
+    fun `TSDB response keeps only Spanish and English with release metadata`() {
+        val obj = Json.parseToJsonElement(
+            """{"available":true,"subtitles":[
+                {"id":"tsdb_1","url":"https://api.thesubtitledb.org/get/1","lang":"ea","label":"Español latino · Movie.1080p","release":"Movie.1080p","fps":23.976,"durationSec":7200.0},
+                {"id":"tsdb_2","url":"https://api.thesubtitledb.org/get/2","lang":"es","label":"Español","release":"Movie.720p","fps":25.0,"durationSec":7200.0},
+                {"id":"tsdb_3","url":"https://api.thesubtitledb.org/get/3","lang":"en","label":"Inglés","release":"Movie.1080p","fps":23.976,"durationSec":7200.0},
+                {"id":"tsdb_4","url":"bad-url","lang":"en","label":"Inglés"},
+                null
+            ]}""",
+        ).jsonObject
+        val subs = SubtitleOrder.parseTsdb(obj)
+        assertEquals(listOf("tsdb_1", "tsdb_2", "tsdb_3"), subs.map { it.id })
+        assertEquals("ea", subs[0].lang)
+        assertEquals("Movie.1080p", subs[0].release)
+        assertEquals(23.976, subs[0].fps, 0.001)
+        assertEquals("The Subtitle DB", subs[0].source)
     }
 
     @Test

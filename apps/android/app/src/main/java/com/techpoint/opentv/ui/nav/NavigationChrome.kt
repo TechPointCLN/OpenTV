@@ -358,7 +358,7 @@ fun TvTopBar(
             modifier = Modifier
                 .align(Alignment.TopEnd)
                 .padding(end = 60.dp, top = 20.dp)
-                .height(30.dp),
+                .height(40.dp),
         ) {
             TvTopIcon(
                 V1Icons.Search,
@@ -366,9 +366,9 @@ fun TvTopBar(
                 onSearch,
                 (if (searchFocus != null) Modifier.focusRequester(searchFocus) else Modifier).then(downMod),
             )
-            Spacer(Modifier.width(10.dp))
+            Spacer(Modifier.width(4.dp))
             TvTopIcon(V1Icons.MyList, "Mi lista", onMyList, downMod)
-            Spacer(Modifier.width(10.dp))
+            Spacer(Modifier.width(4.dp))
             ProfileAvatarButton(profile = activeProfile, onClick = onProfile, size = 30.dp, modifier = downMod)
             Spacer(Modifier.width(13.5.dp))
             Box(Modifier.width(0.75.dp).height(14.dp).background(OpenTvColors.fg(0.2f)))
@@ -387,23 +387,20 @@ fun TvTopBar(
 
 @Composable
 private fun TvTopIcon(icon: ImageVector, description: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val ui = LocalOpenTvUi.current
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
-    val bg = if (OpenTvColors.isLight) OpenTvColors.fg(0.10f) else OpenTvColors.fg(0.15f)
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
-            .size(30.dp)
-            .clip(CircleShape)
-            .background(if (focused) OpenTvColors.fg(0.24f) else bg)
-            .then(if (focused) Modifier.border(2.dp, OpenTvColors.FocusRing, CircleShape) else Modifier)
+            .size(40.dp)
             .clickable(interactionSource = interaction, indication = null, onClick = onClick),
     ) {
         Icon(
             imageVector = icon,
             contentDescription = description,
-            tint = OpenTvColors.Content,
-            modifier = Modifier.size(15.dp),
+            tint = if (focused) ui.accent.color else OpenTvColors.Content,
+            modifier = Modifier.size(if (focused) 25.dp else 21.dp),
         )
     }
 }
@@ -496,7 +493,7 @@ fun OpenTvTopBar(
             // Right cluster matching `inicio.jpg` / `tv.jpg`: Buscar, Mi lista, Ajustes, Smiley Avatar, Wi-Fi + Clock
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 TopBarActionIcon(Icons.Rounded.Search, "Buscar", onSearch)
                 TopBarActionIcon(Icons.Rounded.BookmarkBorder, "Mi lista", onMyList)
@@ -560,21 +557,14 @@ private fun TopBarActionIcon(
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
-            .size(36.dp)
-            .clip(CircleShape)
-            .background(if (focused) ui.accent.color else OpenTvColors.fg(0.078f))
-            .border(
-                width = 1.dp,
-                color = if (focused) ui.accent.color else OpenTvColors.GlassBorder,
-                shape = CircleShape,
-            )
+            .size(40.dp)
             .clickable(interactionSource = interaction, indication = null, onClick = onClick),
     ) {
         Icon(
             imageVector = icon,
             contentDescription = description,
-            tint = if (focused) ui.accent.onAccent else OpenTvColors.Content,
-            modifier = Modifier.size(18.dp),
+            tint = if (focused) ui.accent.color else OpenTvColors.Content,
+            modifier = Modifier.size(if (focused) 24.dp else 21.dp),
         )
     }
 }

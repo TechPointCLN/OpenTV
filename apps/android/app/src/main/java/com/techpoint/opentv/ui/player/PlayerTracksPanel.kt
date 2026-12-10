@@ -96,7 +96,6 @@ internal fun PlayerTracksPanel(
     subtitlePreset: String,
     subtitleDelayMs: Long = 0L,
     canSyncSubtitles: Boolean = false,
-    autoSyncingSubtitles: Boolean = false,
     nightMode: Boolean = false,
     aspectMode: String = "fit",
     speed: Float,
@@ -113,7 +112,6 @@ internal fun PlayerTracksPanel(
     onSubtitleSize: (Float) -> Unit,
     onSubtitlePreset: (String) -> Unit,
     onSubtitleDelay: (Long) -> Unit = {},
-    onAutoSyncSubtitles: (() -> Unit)? = null,
     onToggleNightMode: () -> Unit = {},
     onAspectMode: (String) -> Unit = {},
     onSpeed: (Float) -> Unit,
@@ -170,7 +168,11 @@ internal fun PlayerTracksPanel(
                 val name = subName(sub)
                 val n = (seen[name] ?: 0) + 1
                 seen[name] = n
-                val detail = listOf(sub.source, if ((sameName[name] ?: 0) > 1) "#$n" else "")
+                val detail = listOf(
+                    sub.source,
+                    sub.release.take(42),
+                    if ((sameName[name] ?: 0) > 1) "#$n" else "",
+                )
                     .filter { it.isNotBlank() }
                     .joinToString(" · ")
                 add(PanelEntry("x:${sub.id}", name, detail, sub.id == activeExternalId) { onSelectExternal(sub) })
@@ -224,15 +226,6 @@ internal fun PlayerTracksPanel(
             }
             if (canSyncSubtitles) {
                 add(PanelEntry("o:synccap", "Sincronía (${SubtitleSync.formatDelay(subtitleDelayMs)})", onClick = null))
-                if (onAutoSyncSubtitles != null) {
-                    add(
-                        PanelEntry(
-                            key = "o:sync:auto",
-                            primary = if (autoSyncingSubtitles) "Escuchando audio (15 s)…" else "Auto-sincronizar con audio",
-                            secondary = "Alinea subtítulos automáticamente escuchando el diálogo",
-                        ) { if (!autoSyncingSubtitles) onAutoSyncSubtitles() },
-                    )
-                }
                 add(PanelEntry("o:sync:minus", "Adelantar -0.5 s") { onSubtitleDelay(subtitleDelayMs - 500L) })
                 add(PanelEntry("o:sync:plus", "Retrasar +0.5 s") { onSubtitleDelay(subtitleDelayMs + 500L) })
                 if (subtitleDelayMs != 0L) {

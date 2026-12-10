@@ -255,7 +255,7 @@ describe('loadTitleDetail', () => {
 describe('fetchExternalSubtitles', () => {
   const ep = { id: 'tt0903747:1:2', season: 1, number: 2, title: '', overview: '', thumbnail: '', released: '' };
 
-  it('orders OpenSubtitles before SubDL, Latin-American Spanish first in each', async () => {
+  it('orders OpenSubtitles before The Subtitle Database, Latin-American Spanish first in each', async () => {
     fetchMock.mockImplementation(async () =>
       jsonResponse({
         subtitles: [
@@ -266,12 +266,12 @@ describe('fetchExternalSubtitles', () => {
       }),
     );
     serviceMock.mockImplementation(async (method: string) =>
-      method === 'subdlSearch'
+      method === 'tsdbSearch'
         ? {
             available: true,
             subtitles: [
-              { id: 'a', lang: 'en', label: 'English', url: 'http://127.0.0.1:1/subdl/a.srt' },
-              { id: 'b', lang: 'es-419', label: 'Español (Latinoamérica)', url: 'http://127.0.0.1:1/subdl/b.srt' },
+              { id: 'a', lang: 'en', label: 'Inglés', url: 'https://tsdb/a.srt' },
+              { id: 'b', lang: 'ea', label: 'Español latino', url: 'https://tsdb/b.srt' },
             ],
           }
         : {},
@@ -282,16 +282,22 @@ describe('fetchExternalSubtitles', () => {
       'https://os/lat.srt',
       'https://os/es.srt',
       'https://os/en.srt',
-      'http://127.0.0.1:1/subdl/b.srt',
-      'http://127.0.0.1:1/subdl/a.srt',
+      'https://tsdb/b.srt',
+      'https://tsdb/a.srt',
     ]);
     expect(subs[0]).toMatchObject({ source: 'OpenSubtitles', origin: 'opensubtitles', label: 'Español latino' });
-    expect(subs[3]).toMatchObject({ source: 'SubDL', origin: 'subdl' });
+    expect(subs[3]).toMatchObject({ source: 'The Subtitle DB', origin: 'tsdb' });
     expect(partial).toHaveBeenCalledTimes(1);
-    expect(serviceMock).toHaveBeenCalledWith('subdlSearch', { imdbId: 'tt0903747', kind: 'series', season: 1, episode: 2 });
+    expect(serviceMock).toHaveBeenCalledWith('tsdbSearch', {
+      imdbId: 'tt0903747',
+      kind: 'series',
+      release: '',
+      season: 1,
+      episode: 2,
+    });
   });
 
-  it('skips SubDL silently when it is not configured or fails', async () => {
+  it('skips The Subtitle Database silently when it is unavailable or fails', async () => {
     fetchMock.mockImplementation(async () => jsonResponse({ subtitles: [{ url: 'https://os/es.srt', lang: 'spa' }] }));
     serviceMock.mockResolvedValueOnce({ available: false, subtitles: [] });
     expect((await fetchExternalSubtitles(series, null, BUILTIN_PLUGINS)).map((s) => s.origin)).toEqual(['opensubtitles']);

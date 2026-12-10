@@ -22,6 +22,7 @@ import { loadSeasonEpisodes } from './services/stremio';
 import { mergeSeasonEpisodes } from './services/tmdbDetail';
 import { useAppStore } from './store/useAppStore';
 import { ForceUpdateGate } from './components/ForceUpdateGate';
+import { SourcesNoticeModal } from './components/SourcesNoticeModal';
 import { TitleBar } from './components/TitleBar';
 import { TopNavBar } from './components/TopNavBar';
 import { TooltipLayer } from './components/TooltipLayer';
@@ -156,6 +157,25 @@ export const App: React.FC = () => {
   const [playerSession, setPlayerSession] = useState<PlayerSession | null>(null);
   const [settingsSection, setSettingsSection] = useState<SettingsSectionId>('account');
   const [manageProfilesInitial, setManageProfilesInitial] = useState(false);
+  const [sourcesNoticeOpen, setSourcesNoticeOpen] = useState(false);
+  const sourcesNoticeCheckedRef = useRef(false);
+
+  // One-time per app version, and only for installs that already had sources:
+  // explains how to restore a reset list without bothering brand-new users.
+  useEffect(() => {
+    if (sourcesNoticeCheckedRef.current) return;
+    sourcesNoticeCheckedRef.current = true;
+    try {
+      const key = 'opentv_sources_notice_version';
+      const hadActivity =
+        data.plugins.length > 0 || bucket.watchProgress.length > 0 || bucket.myList.length > 0;
+      if (hadActivity && localStorage.getItem(key) !== getAppVersion()) {
+        setSourcesNoticeOpen(true);
+      }
+    } catch {
+      /* localStorage unavailable */
+    }
+  }, [data.plugins.length]);
 
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [isPinned, setIsPinned] = useState(false);
@@ -497,6 +517,21 @@ export const App: React.FC = () => {
     go('settings');
   }, [go]);
 
+  const dismissSourcesNotice = useCallback(() => {
+    try {
+      localStorage.setItem('opentv_sources_notice_version', getAppVersion());
+    } catch {
+      /* ignore */
+    }
+    setSourcesNoticeOpen(false);
+  }, []);
+
+  const openSourcesFromNotice = useCallback(() => {
+    dismissSourcesNotice();
+    setSettingsSection('plugins');
+    go('settings');
+  }, [dismissSourcesNotice, go]);
+
   const handleRemoveContinue = useCallback((id: string) => useAppStore.getState().removeWatchProgress(id), []);
   const handleToggleMyList = useCallback(
     (it: MediaItem) => {
@@ -810,6 +845,13 @@ export const App: React.FC = () => {
             />
           )}
           </Suspense>
+
+          {sourcesNoticeOpen && !updateLocked && (
+            <SourcesNoticeModal
+              onClose={dismissSourcesNotice}
+              onOpenSources={openSourcesFromNotice}
+            />
+          )}
 
           {toast && !updateLocked && (
             <div className="ot-fade-up pointer-events-none fixed bottom-7 left-1/2 z-[120] -translate-x-1/2 rounded-full border border-white/15 bg-[#1a1a20]/95 px-5 py-2.5 text-[13.5px] font-semibold text-white shadow-2xl">

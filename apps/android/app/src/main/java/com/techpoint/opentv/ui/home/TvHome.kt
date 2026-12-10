@@ -7,6 +7,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.BringIntoViewSpec
@@ -36,6 +37,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bookmark
+import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.CircularProgressIndicator
@@ -75,6 +77,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -164,6 +171,7 @@ fun TvHomeCatalog(
     onScrolledChanged: (Boolean) -> Unit,
     onPlayItem: (MediaItem) -> Unit,
     onResumeEntry: (WatchProgress) -> Unit,
+    onRemoveEntry: (WatchProgress) -> Unit,
     onOpenDetail: (MediaItem) -> Unit,
     onToggleMyList: (MediaItem) -> Unit,
     focusMemory: HomeFocusMemory,
@@ -185,6 +193,9 @@ fun TvHomeCatalog(
     val loading = section.pending
     var heroIndex by remember(tab) { mutableIntStateOf(0) }
     var heroFocused by remember { mutableStateOf(false) }
+    // After removing a "Seguir viendo" card, focus the next/previous one (or the hero).
+    var pendingContinueFocus by remember { mutableStateOf<String?>(null) }
+    var continueRowEmptied by remember { mutableStateOf(false) }
 
     val listState = rememberLazyListState()
     val isScrolled by remember {
@@ -243,6 +254,14 @@ fun TvHomeCatalog(
 
     val heroPlayFocus = remember { FocusRequester() }
     val restoreKey = remember(tab) { focusMemory.key }
+    // When the last "Seguir viendo" card is removed, return focus to the hero.
+    LaunchedEffect(filteredContinue.size, continueRowEmptied) {
+        if (continueRowEmptied && filteredContinue.isEmpty()) {
+            continueRowEmptied = false
+            delay(80L)
+            runCatching { heroPlayFocus.requestFocus() }
+        }
+    }
     LaunchedEffect(requestInitialFocus, heroItems.isNotEmpty()) {
         if (requestInitialFocus && restoreKey == null && heroItems.isNotEmpty()) {
             delay(80L)
@@ -339,8 +358,20 @@ fun TvHomeCatalog(
                             TvContinueCard(
                                 entry = entry,
                                 onClick = { onResumeEntry(entry) },
-                                onFocused = { focusMemory.key = k },
-                                restoreFocus = k == restoreKey,
+                                onRemove = {
+                                    // One card per title: removing it drops every saved episode of the series.
+                                    val idx = filteredContinue.indexOfFirst { it.itemId == entry.itemId }
+                                    val next = filteredContinue.getOrNull(idx + 1)
+                                        ?: filteredContinue.getOrNull(idx - 1)
+                                    pendingContinueFocus = next?.let { "cw_${it.itemId}_${it.season}_${it.episode}" }
+                                    continueRowEmptied = next == null
+                                    onRemoveEntry(entry)
+                                },
+                                onFocused = {
+                                    focusMemory.key = k
+                                    if (pendingContinueFocus == k) pendingContinueFocus = null
+                                },
+                                restoreFocus = k == restoreKey || k == pendingContinueFocus,
                             )
                         }
                     }
@@ -614,6 +645,7 @@ private fun TvContinueCard(
     entry: WatchProgress,
     badge: String? = null,
     onClick: () -> Unit,
+    onRemove: () -> Unit,
     onFocused: () -> Unit,
     restoreFocus: Boolean,
 ) {
@@ -655,8 +687,20 @@ private fun TvContinueCard(
             }
             .clip(shape)
             .background(OpenTvColors.CardSurface)
+            // The remote's menu key (☰) removes this title, same as a long OK press.
+            .onPreviewKeyEvent { ev ->
+                if (ev.key == Key.Menu && ev.type == KeyEventType.KeyUp) {
+                    onRemove()
+                    true
+                } else ev.key == Key.Menu
+            }
             .rememberFocus()
-            .clickable(interactionSource = interaction, indication = null, onClick = onClick),
+            .combinedClickable(
+                interactionSource = interaction,
+                indication = null,
+                onLongClick = onRemove,
+                onClick = onClick,
+            ),
     ) {
         val model = rememberResizedModel(entry.backdrop.ifBlank { entry.poster }, 400)
         if (model != null) {
@@ -673,6 +717,19 @@ private fun TvContinueCard(
                     .padding(horizontal = 6.dp, vertical = 2.dp),
             ) {
                 Text(badge, color = ui.accent.onAccent, fontSize = 8.5.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+            }
+        }
+        if (focused) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(6.dp)
+                    .size(22.dp)
+                    .clip(CircleShape)
+                    .background(Color(0xBF000000)),
+            ) {
+                Icon(Icons.Rounded.Delete, contentDescription = "Quitar", tint = Color.White, modifier = Modifier.size(12.dp))
             }
         }
         Column(

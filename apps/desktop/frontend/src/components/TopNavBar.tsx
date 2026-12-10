@@ -117,9 +117,9 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
             onClick={onOpenSearch}
             title="Buscar (Ctrl+F)"
             aria-label="Buscar"
-            className="flex h-9 w-9 xl:h-10 xl:w-10 items-center justify-center rounded-full bg-white/[0.15] text-white transition duration-150 hover:bg-white/[0.25] light:bg-fg/[0.10] light:text-fg light:hover:bg-fg/[0.18] cursor-pointer"
+            className="flex h-10 w-10 items-center justify-center bg-transparent text-white drop-shadow-[0_1px_6px_rgba(0,0,0,0.75)] transition duration-150 hover:scale-110 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ot-accent)] light:text-fg light:drop-shadow-none cursor-pointer"
           >
-            <Search className="h-[17px] w-[17px] xl:h-[18px] xl:w-[18px]" strokeWidth={2.1} />
+            <Search className="h-[21px] w-[21px] xl:h-[23px] xl:w-[23px]" strokeWidth={2.5} />
           </button>
         )}
 
@@ -128,9 +128,9 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
           onClick={onOpenMyList}
           title="Mi lista"
           aria-label="Mi lista"
-          className="flex h-9 w-9 xl:h-10 xl:w-10 items-center justify-center rounded-full bg-white/[0.15] text-white backdrop-blur-[8px] transition duration-150 hover:bg-white/[0.25] light:bg-fg/[0.10] light:text-fg light:hover:bg-fg/[0.18] cursor-pointer"
+          className="flex h-10 w-10 items-center justify-center bg-transparent text-white drop-shadow-[0_1px_6px_rgba(0,0,0,0.75)] transition duration-150 hover:scale-110 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ot-accent)] light:text-fg light:drop-shadow-none cursor-pointer"
         >
-          <Bookmark className="h-[17px] w-[17px] xl:h-[18px] xl:w-[18px]" strokeWidth={2.1} />
+          <Bookmark className="h-[21px] w-[21px] xl:h-[23px] xl:w-[23px]" strokeWidth={2.5} />
         </button>
 
         <button

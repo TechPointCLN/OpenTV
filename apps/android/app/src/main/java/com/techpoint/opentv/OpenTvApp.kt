@@ -1,7 +1,8 @@
-﻿package com.techpoint.opentv
+package com.techpoint.opentv
 
 import android.app.ActivityManager
 import android.app.Application
+import android.content.ComponentCallbacks2
 import android.graphics.Bitmap
 import coil3.ImageLoader
 import coil3.PlatformContext
@@ -73,6 +74,7 @@ class OpenTvApp : Application(), SingletonImageLoader.Factory {
         stremio = StremioClient()
         catalogs = CatalogRepository(stremio, cacheDir)
         jsPlugins = JsPluginHost(this, isLowSpec)
+        refreshPluginCodeOnce()
         if (store.didResetSourcesV303) {
             jsPlugins.clearAllCachedCode()
         }
@@ -120,5 +122,40 @@ class OpenTvApp : Application(), SingletonImageLoader.Factory {
         jsPlugins.destroy()
         RustServiceBridge.stop()
         super.onTerminate()
+    }
+
+    /**
+     * Posters are the largest disposable bitmaps on a 1 GB stick. When Android asks for
+     * memory (or the app goes to the background) drop them before the video decoder has
+     * to compete for RAM; Coil reloads them from its disk cache when the user returns.
+     */
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (
+            level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW ||
+            level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL ||
+            level == ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN
+        ) {
+            SingletonImageLoader.get(this).memoryCache?.clear()
+        }
+    }
+
+    /**
+     * Drops the cached plugin code once per app version. A new APK always starts from fresh
+     * source code, so a plugin-side fix (Xuper 1.0.7 subtitles, for example) can never stay
+     * behind an old cache. [PLUGIN_CODE_STAMP] is an extra manual revision for builds that
+     * keep the same version number.
+     */
+    private fun refreshPluginCodeOnce() {
+        val prefs = getSharedPreferences("opentv_plugin_cache", MODE_PRIVATE)
+        val stamp = "$PLUGIN_CODE_STAMP-${BuildConfig.VERSION_NAME}-${BuildConfig.VERSION_CODE}"
+        if (prefs.getString("stamp", null) == stamp) return
+        jsPlugins.clearAllCachedCode()
+        prefs.edit().putString("stamp", stamp).apply()
+    }
+
+    companion object {
+        /** Bump only when cached plugin code must be discarded without a version change. */
+        private const val PLUGIN_CODE_STAMP = "2026-12-09-sources"
     }
 }

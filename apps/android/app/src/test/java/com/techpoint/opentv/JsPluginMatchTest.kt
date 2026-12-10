@@ -129,4 +129,11 @@ class JsPluginMatchTest {
         assertEquals("English", JsPluginMatch.langWord("en"))
         assertEquals("", JsPluginMatch.langWord(" "))
     }
+
+    @Test
+    fun `does not repeat a quality already present in the plugin label`() {
+        assertEquals("Xuper · 720p · Latino", JsPluginMatch.sourceTitle("Xuper · 720p", "latino", "720p"))
+        assertEquals("Latino · Xuper · 720p", JsPluginMatch.sourceTitle("Latino · Xuper", "latino", "720p"))
+        assertEquals("Peli · 1080p · Latino · 720p", JsPluginMatch.sourceTitle("Peli · 1080p", "latino", "720p"))
+    }
 }

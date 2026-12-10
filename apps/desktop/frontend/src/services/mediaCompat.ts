@@ -27,6 +27,8 @@ export interface MediaProbeResponse {
   container?: string;
   videoCodec?: string;
   videoPixFmt?: string;
+  /** Real container frame rate, e.g. 23.976; absent when unknown. */
+  frameRate?: number;
   tenBit?: boolean;
   audioTracks?: ProbedAudioTrack[];
   subtitleTracks?: ProbedSubtitleTrack[];

@@ -31,6 +31,7 @@ import com.techpoint.opentv.service.RustServiceBridge
 import com.techpoint.opentv.ui.player.EpisodeFlow
 import com.techpoint.opentv.ui.player.SubtitleCue
 import com.techpoint.opentv.ui.player.SubtitleSync
+import coil3.SingletonImageLoader
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -90,6 +91,8 @@ data class PlayerUiState(
     val subtitleBitmaps: List<BitmapCue> = emptyList(),
     val audioTracks: List<TrackChoice> = emptyList(),
     val textTracks: List<TrackChoice> = emptyList(),
+    /** Real container frame rate; 0 when unknown. */
+    val videoFrameRate: Double = 0.0,
     val activeSourceLabel: String = "",
     val torrentPeers: Int = 0,
     val torrentSpeedMbps: Double = 0.0,
@@ -246,11 +249,32 @@ class OpenTvPlayer(
     }
 
     private fun applyLanguagePreferences(p: ExoPlayer) {
-        p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
-            .setPreferredAudioLanguage(preferredAudioLang)
-            .setPreferredTextLanguage(preferredTextLang)
+        val audioAliases = languageAliases(preferredAudioLang)
+        val builder = p.trackSelectionParameters.buildUpon()
+            .setPreferredAudioLanguages(*audioAliases)
+        val textLang = preferredTextLang
+        if (textLang != null) {
+            builder.setPreferredTextLanguages(*languageAliases(textLang))
+        }
+        p.trackSelectionParameters = builder
             .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, preferredTextLang == null)
             .build()
+    }
+
+    /**
+     * ExoPlayer matches the exact language tag. Xuper/Magis often labels Latin audio as
+     * `es-419`, `es-MX` or `spa`, so ask for every Spanish/English variant of the same
+     * preference instead of only the ISO code.
+     */
+    private fun languageAliases(lang: String): Array<String> {
+        val code = lang.trim().lowercase()
+        return when {
+            code.startsWith("es") || code == "spa" || code == "lat" ->
+                arrayOf(code, "es", "es-419", "es-MX", "es-US", "spa", "lat")
+            code.startsWith("en") || code == "eng" ->
+                arrayOf(code, "en", "en-US", "en-GB", "eng")
+            else -> arrayOf(code)
+        }
     }
 
     private fun ensurePlayer(): ExoPlayer {
@@ -461,6 +485,15 @@ class OpenTvPlayer(
      * the next direct streams first and, when a direct stream was chosen, the best torrent
      * as the last resort.
      */
+    /**
+     * Poster bitmaps are no longer visible once playback starts. Releasing them here
+     * leaves more headroom for the decoder and HTTP buffers on a 1 GB Fire TV.
+     */
+    private fun trimPosterCacheForPlayback() {
+        if (!isLowMemory) return
+        runCatching { SingletonImageLoader.get(context).memoryCache?.clear() }
+    }
+
     fun playSource(
         source: StreamSource,
         rankedSources: List<StreamSource>,
@@ -469,6 +502,7 @@ class OpenTvPlayer(
         episode: Int = 0,
         runtimeMin: Int = 0,
     ) {
+        trimPosterCacheForPlayback()
         currentIsLive = false
         val key = "$season:$episode:$runtimeMin"
         if (key != runtimeKey) {
@@ -610,6 +644,7 @@ class OpenTvPlayer(
 
     /** Plays a locally downloaded offline file (127.0.0.1) or local device/USB video (`content://` / `file://`). */
     fun playOffline(localUrl: String, label: String, resumeMs: Long = 0L) {
+        trimPosterCacheForPlayback()
         loadJob?.cancel()
         startupWatchdog?.cancel()
         currentIsLive = false
@@ -1047,8 +1082,12 @@ class OpenTvPlayer(
     private fun refreshTrackLists(tracks: Tracks) {
         val audio = mutableListOf<TrackChoice>()
         val text = mutableListOf<TrackChoice>()
+        var frameRate = 0.0
         tracks.groups.forEachIndexed { gIdx, group ->
             val type = group.type
+            if (type == C.TRACK_TYPE_VIDEO && frameRate <= 0.0 && group.length > 0) {
+                frameRate = group.getTrackFormat(0).frameRate.toDouble()
+            }
             if (type != C.TRACK_TYPE_AUDIO && type != C.TRACK_TYPE_TEXT) return@forEachIndexed
             for (tIdx in 0 until group.length) {
                 if (!group.isTrackSupported(tIdx)) continue
@@ -1066,7 +1105,7 @@ class OpenTvPlayer(
                 if (type == C.TRACK_TYPE_AUDIO) audio.add(choice) else text.add(choice)
             }
         }
-        _state.update { it.copy(audioTracks = audio, textTracks = text) }
+        _state.update { it.copy(audioTracks = audio, textTracks = text, videoFrameRate = frameRate) }
     }
 
     private fun formatTrackLabel(lang: String, mime: String?, channels: Int, isAudio: Boolean): String {

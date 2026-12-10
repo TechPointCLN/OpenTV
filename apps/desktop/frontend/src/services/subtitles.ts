@@ -186,41 +186,6 @@ export function cueTextAt(cues: SubtitleCue[], t: number): string {
   return Array.from(new Set(hits)).join('\n');
 }
 
-const ONE_TAP_WINDOW_SEC = 20;
-const MAX_SUB_DELAY_MS = 60_000;
-
-/**
- * Computes the subtitle delay (ms) that aligns the nearest cue to the viewer's current playback
- * instant ("El diálogo sonó ahora"). Prefers an active cue, else the closest cue start within
- * ±20 s, rounded to 50 ms and clamped to ±60 s. Returns null when no cue is nearby.
- */
-export function computeOneTapSubDelayMs(
-  cues: SubtitleCue[],
-  playbackSec: number,
-  currentDelayMs: number,
-): number | null {
-  if (cues.length === 0 || !Number.isFinite(playbackSec) || playbackSec < 0) return null;
-  const subTime = playbackSec - currentDelayMs / 1000;
-
-  let target: SubtitleCue | null = null;
-  let bestDist = Infinity;
-  for (const c of cues) {
-    if (c.start <= subTime && c.end >= subTime) {
-      target = c;
-      break;
-    }
-    const dist = Math.abs(c.start - subTime);
-    if (dist <= ONE_TAP_WINDOW_SEC && dist < bestDist) {
-      bestDist = dist;
-      target = c;
-    }
-  }
-  if (!target) return null;
-  const rawMs = (playbackSec - target.start) * 1000;
-  const rounded = Math.round(rawMs / 50) * 50;
-  return Math.max(-MAX_SUB_DELAY_MS, Math.min(MAX_SUB_DELAY_MS, rounded));
-}
-
 /** True when an ISO 639-1/639-2 code (or plugin label) matches the user's preferred language. */
 export function subLangMatches(lang: string, want: 'es' | 'pt' | 'en'): boolean {
   const l = (lang || '').toLowerCase();
@@ -273,8 +238,9 @@ const ORIGIN_RANK: Record<SubtitleOrigin, number> = {
   local: 1,
   opensubtitles: 2,
   plugin: 3,
-  subdl: 4,
-  subtitlecat: 5,
+  tsdb: 4,
+  subdl: 5,
+  subtitlecat: 6,
 };
 
 interface OrderableSub {

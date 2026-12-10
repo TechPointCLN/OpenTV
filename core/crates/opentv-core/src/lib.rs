@@ -24,6 +24,7 @@ pub mod subtitlecat;
 pub mod tmdb;
 pub mod torrents;
 pub mod transcode;
+pub mod tsdb;
 pub mod video_hash;
 
 use std::net::SocketAddr;
@@ -49,6 +50,7 @@ use crate::subtitlecat::SubtitleCat;
 use crate::tmdb::TmdbClient;
 use crate::torrents::TorrentEngine;
 use crate::transcode::MediaCompatEngine;
+use crate::tsdb::Tsdb;
 use crate::video_hash::VideoHasher;
 
 #[derive(Clone)]
@@ -62,6 +64,7 @@ pub struct ServiceState {
     pub video_hash: VideoHasher,
     pub subtitlecat: SubtitleCat,
     pub subdl: SubDl,
+    pub tsdb: Tsdb,
     pub sub_translate: SubTranslate,
     pub images: ImageSizer,
     pub torrents: TorrentEngine,
@@ -104,6 +107,7 @@ impl ServiceState {
         let video_hash = VideoHasher::new(dns.clone());
         let subtitlecat = SubtitleCat::new(http.clone());
         let subdl = SubDl::new(dns.clone());
+        let tsdb = Tsdb::new(http.clone());
         let sub_translate = SubTranslate::new(http.clone(), dns.clone());
         let images = ImageSizer::new(dns.clone(), cache_dir.clone(), config.low_memory);
         let torrents = TorrentEngine::new(http.clone(), cache_dir.clone(), config.low_memory);
@@ -133,6 +137,7 @@ impl ServiceState {
             video_hash,
             subtitlecat,
             subdl,
+            tsdb,
             sub_translate,
             images,
             torrents,

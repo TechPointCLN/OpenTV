@@ -93,6 +93,7 @@ import com.techpoint.opentv.ui.profiles.ProfilePickerScreen
 import com.techpoint.opentv.ui.home.TvHomeCatalog
 import com.techpoint.opentv.ui.components.BootSplash
 import com.techpoint.opentv.ui.components.ForceUpdateOverlay
+import com.techpoint.opentv.ui.components.SourcesNoticeDialog
 import com.techpoint.opentv.ui.nav.TvTopBar
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.focus.FocusRequester
@@ -372,6 +373,12 @@ private fun OpenTvRootScreen(
     var liveFullscreen by remember { mutableStateOf(false) }
     var toastMsg by remember { mutableStateOf<String?>(null) }
     var pendingPinProfile by remember { mutableStateOf<UserProfile?>(null) }
+    var sourcesNoticeVisible by remember { mutableStateOf(false) }
+    var sourcesNoticeChecked by remember { mutableStateOf(false) }
+    val noticeContext = androidx.compose.ui.platform.LocalContext.current
+    val noticePrefs = remember(noticeContext) {
+        noticeContext.getSharedPreferences("opentv_onboarding", android.content.Context.MODE_PRIVATE)
+    }
 
     // TV Home state: saveable per section (scroll restore after Detail), focus memory and rail focus.
     val homeSaveable = rememberSaveableStateHolder()
@@ -395,6 +402,20 @@ private fun OpenTvRootScreen(
         val start = System.currentTimeMillis()
         while (!homeReady && System.currentTimeMillis() - start < 6_900L) delay(100L)
         bootVisible = false
+    }
+
+    // One-time post-update notice, after the splash and only on Home. Existing installs
+    // with sources see it once per version; a brand-new empty install is not interrupted.
+    LaunchedEffect(bootVisible, currentRoute, persisted.plugins.size) {
+        if (bootVisible || sourcesNoticeChecked || currentRoute != AppRoute.Home) return@LaunchedEffect
+        sourcesNoticeChecked = true
+        if (
+            (persisted.plugins.isNotEmpty() ||
+                persisted.profileData.values.any { it.watchProgress.isNotEmpty() || it.myList.isNotEmpty() }) &&
+            noticePrefs.getString("sources_notice_version_v3", null) != BuildConfig.VERSION_NAME
+        ) {
+            sourcesNoticeVisible = true
+        }
     }
 
     fun switchTab(tab: HomeTab) {
@@ -670,6 +691,10 @@ private fun OpenTvRootScreen(
                                     // Hero "Reproducir" never resumed: it keeps starting the title.
                                     onPlayItem = { openPlayer(it, needsDetail = true, useProgress = false) },
                                     onResumeEntry = { entry -> openResumeDetail(entry) },
+                                    onRemoveEntry = { entry ->
+                                        app.store.removeWatchProgress(entry.itemId)
+                                        showToast("Se quitó de Seguir viendo")
+                                    },
                                     onOpenDetail = { push(AppRoute.Detail(it)) },
                                     onToggleMyList = { item ->
                                         val added = app.store.toggleMyList(item)
@@ -978,6 +1003,7 @@ private fun OpenTvRootScreen(
                     onExportBackup = onExportBackup,
                     onImportBackup = onImportBackup,
                     onClearHistory = { app.store.clearHistory() },
+                    onRemoveProgress = { id -> app.store.removeWatchProgress(id) },
                     onUpdateAppearance = { app.store.updateAppearance(it) },
                     onUpdatePlayback = { app.store.updatePlayback(it) },
                     onSaveParental = { pin, locked -> app.store.setParentalPin(pin, locked) },
@@ -1107,6 +1133,20 @@ private fun OpenTvRootScreen(
             exit = fadeOut(animationSpec = tween(500)),
         ) {
             BootSplash()
+        }
+
+        if (sourcesNoticeVisible && !bootVisible) {
+            SourcesNoticeDialog(
+                onDismiss = {
+                    noticePrefs.edit().putString("sources_notice_version_v3", BuildConfig.VERSION_NAME).apply()
+                    sourcesNoticeVisible = false
+                },
+                onOpenSources = {
+                    noticePrefs.edit().putString("sources_notice_version_v3", BuildConfig.VERSION_NAME).apply()
+                    sourcesNoticeVisible = false
+                    push(AppRoute.Settings("sources"))
+                },
+            )
         }
 
         // OpenTV floating toast banner

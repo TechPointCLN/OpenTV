@@ -98,6 +98,12 @@ export interface ExternalSubtitle {
   source: string;
   /** Where it comes from; drives the list order (see `orderSubtitles`). */
   origin?: SubtitleOrigin;
+  /** Scene release / file name announced by the provider (used to match the video). */
+  release?: string;
+  /** Subtitle frame rate when the provider knows it (OpenSubtitles `fpsMilli`, TSDB `fps`). */
+  fps?: number;
+  /** Subtitle duration in seconds when the provider knows it (TSDB). */
+  durationSec?: number;
   /**
    * Embedded track of a source that cannot be read end to end in time (torrent): the core
    * extracts it in time windows (`?start=&dur=`) around the playback position.
@@ -107,7 +113,7 @@ export interface ExternalSubtitle {
   burnIndex?: number;
 }
 
-export type SubtitleOrigin = 'embedded' | 'local' | 'opensubtitles' | 'plugin' | 'subdl' | 'subtitlecat';
+export type SubtitleOrigin = 'embedded' | 'local' | 'opensubtitles' | 'plugin' | 'subdl' | 'subtitlecat' | 'tsdb';
 
 export interface PluginCatalogDef {
   type: string;

@@ -18,7 +18,7 @@ Más capturas en [`docs/screenshots/v2/`](docs/screenshots/v2/).
 - **Elige sola la mejor fuente para tu equipo.** Primero el idioma (latino, castellano…). Luego la calidad que aguantan tu equipo y tu red: Full HD en una PC capaz con buena red y HD en equipos modestos o en el Fire TV Stick de 1 GB. En TV prefiere las fuentes directas sobre los torrents.
 - **Carga dentro del reproductor** con estados claros ("Buscando la mejor fuente…", "Consultando Pelispedia…", "Cargando video…"). Si una fuente falla o su servidor la rechaza (403/429), prueba sola la siguiente, empezando por otro servidor.
 - **Reproduce casi cualquier formato:** MP4, MKV, WebM, HLS, DASH, HEVC, 10-bit y audio AC3/E-AC3/DTS. En PC, lo que WebView2 no decodifica se convierte al vuelo con FFmpeg.
-- **Subtítulos** de OpenSubtitles v3, incrustados en el archivo o cargados desde un `.srt`/`.vtt`/`.ass` local, con detección de codificación (UTF-8, UTF-16, Windows-1252).
+- **Subtítulos** de OpenSubtitles v3 y The Subtitle Database (TSDB), incrustados en el archivo (prioridad absoluta) o cargados desde un `.srt`/`.vtt`/`.ass` local, con detección de codificación (UTF-8, UTF-16, Windows-1252) y selección por release/FPS.
 - **TV en vivo** con listas M3U (Pluto TV y otras), guía "Ahora · Después" y programación de 12 h.
 - **Perfiles** con avatares, perfil Kids (solo género Family) y bloqueo con PIN parental.
 - **Seguir viendo, Mi lista, Favoritos e Historial**, más copia de seguridad local.

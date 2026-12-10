@@ -1,4 +1,4 @@
-﻿package com.techpoint.opentv.ui.player
+package com.techpoint.opentv.ui.player
 
 import com.techpoint.opentv.ui.components.stableFocusRequester
 import android.app.Activity
@@ -269,9 +269,10 @@ fun VodPlayerScreen(
     var externalSubs by remember { mutableStateOf<List<ExternalSubtitle>>(emptyList()) }
     var searchingMoreSubs by remember { mutableStateOf(false) }
     var translatingSub by remember { mutableStateOf(false) }
-    var autoSyncingSubtitles by remember { mutableStateOf(false) }
     // External subtitle currently attached (so the panel can mark it as the current choice).
     var activeExternalSubId by remember(episode?.id, initialSource?.id) { mutableStateOf<String?>(null) }
+    // Embedded tracks are the absolute priority until the viewer chooses something by hand.
+    var subtitlesManuallyChosen by remember(item.id, episode?.id) { mutableStateOf(false) }
     // Phone "Audio y subtítulos" button: focus returns to it when the panel was opened by keyboard/D-pad.
     val tracksButtonFocus = remember { FocusRequester() }
     var tracksButtonFocused by remember { mutableStateOf(false) }
@@ -557,15 +558,34 @@ fun VodPlayerScreen(
     }
 
     // Start playback (offline download, chosen stream or in-player source search) + subtitles
+    val subtitleRelease = initialSource?.filename?.trim().orEmpty()
+        .ifBlank { initialSource?.title.orEmpty() }
+        .takeIf { SubtitleOrder.looksLikeRelease(it) }
+        .orEmpty()
     LaunchedEffect(initialSource?.id, offlineUrl, episode?.id) {
         if (!offlineUrl.isNullOrBlank()) {
             player.playOffline(offlineUrl, item.title, resumeMs = initialResumeMs)
             return@LaunchedEffect
         }
-        // External subtitles, merged as each source answers (order: SubtitleOrder).
+        // External subtitles, merged as each source answers. Embedded tracks stay first
+        // (they come from `state.textTracks`); online files are ranked by release name.
         externalSubs = emptyList()
-        launch { externalSubs = SubtitleOrder.merge(externalSubs, stremio.fetchSubtitles(item, episode, plugins)) }
-        launch { externalSubs = SubtitleOrder.merge(externalSubs, stremio.fetchSubdl(item, episode)) }
+        launch {
+            externalSubs = SubtitleOrder.merge(
+                externalSubs,
+                stremio.fetchSubtitles(item, episode, plugins),
+                subtitleRelease,
+                state.videoFrameRate,
+            )
+        }
+        launch {
+            externalSubs = SubtitleOrder.merge(
+                externalSubs,
+                stremio.fetchTsdb(item, episode, subtitleRelease),
+                subtitleRelease,
+                state.videoFrameRate,
+            )
+        }
         if (initialSource != null) {
             startChosen(initialSource, rankedSources, initialResumeMs)
             return@LaunchedEffect
@@ -601,6 +621,44 @@ fun VodPlayerScreen(
                 searchError = why
             },
         )
+    }
+
+    // The track list may arrive after the subtitle search: re-rank with the real FPS.
+    LaunchedEffect(state.videoFrameRate, subtitleRelease) {
+        if (state.videoFrameRate <= 0.0 || externalSubs.isEmpty()) return@LaunchedEffect
+        externalSubs = SubtitleOrder.order(
+            externalSubs,
+            subtitleRelease,
+            videoFps = state.videoFrameRate,
+        )
+    }
+
+    // Embedded tracks from the file are the absolute priority: turn on the Spanish one
+    // (or English when there is no Spanish) as soon as Media3 reports the tracks. The
+    // viewer can still choose "Desactivados" or another track; that manual choice wins.
+    LaunchedEffect(state.textTracks, activeExternalSubId, subtitlesManuallyChosen) {
+        if (subtitlesManuallyChosen || activeExternalSubId != null || state.textTracks.isEmpty()) {
+            return@LaunchedEffect
+        }
+        val chosen = state.textTracks.firstOrNull {
+            !it.selected && SubtitleOrder.isSpanish(it.language, it.label)
+        } ?: state.textTracks.firstOrNull {
+            !it.selected && SubtitleOrder.isEnglish(it.language, it.label)
+        }
+        if (chosen != null) player.selectTextTrack(chosen)
+    }
+
+    // Bundled subtitles delivered by the source itself (Xuper's synced tracks) are the
+    // next best thing after embedded ones: attach the Spanish one automatically.
+    LaunchedEffect(externalSubs, state.textTracks, subtitlesManuallyChosen) {
+        if (subtitlesManuallyChosen || activeExternalSubId != null || state.textTracks.isNotEmpty()) {
+            return@LaunchedEffect
+        }
+        val bundled = externalSubs.firstOrNull {
+            it.id.startsWith("src_") && (SubtitleOrder.isSpanish(it.lang, it.label) || SubtitleOrder.isEnglish(it.lang, it.label))
+        } ?: return@LaunchedEffect
+        activeExternalSubId = bundled.id
+        player.attachExternalSubtitle(bundled.url, bundled.lang, bundled.label)
     }
 
     // Periodically persist watch progress
@@ -1469,7 +1527,6 @@ fun VodPlayerScreen(
                 subtitlePreset = SubtitleLook.presetOf(playbackPrefs.subtitleStyle),
                 subtitleDelayMs = playbackPrefs.subtitleStyle.delayMs,
                 canSyncSubtitles = activeExternalSubId != null && player.hasSyncableExternalSubtitles(),
-                autoSyncingSubtitles = autoSyncingSubtitles,
                 nightMode = playbackPrefs.nightMode,
                 aspectMode = aspectMode,
                 speed = state.speed,
@@ -1479,10 +1536,12 @@ fun VodPlayerScreen(
                 canPickLocalFile = !ui.isTv,
                 onSelectAudio = { player.selectAudioTrack(it) },
                 onSelectText = { track ->
+                    subtitlesManuallyChosen = true
                     activeExternalSubId = null
                     player.selectTextTrack(track)
                 },
                 onSelectExternal = { sub ->
+                    subtitlesManuallyChosen = true
                     activeExternalSubId = sub.id
                     player.attachExternalSubtitle(sub.url, sub.lang, sub.label)
                 },
@@ -1495,27 +1554,6 @@ fun VodPlayerScreen(
                     val clamped = ms.coerceIn(-60_000L, 60_000L)
                     onSubtitleDelay(clamped)
                     player.setSubtitleDelayMs(clamped)
-                },
-                onAutoSyncSubtitles = {
-                    if (!autoSyncingSubtitles) {
-                        autoSyncingSubtitles = true
-                        showTracksSheet = false
-                        onShowToast("Escuchando 15 s de audio para sincronizar subtítulos…")
-                        scope.launch {
-                            try {
-                                val res = player.autoSyncSubtitles()
-                                res.onSuccess { ms ->
-                                    onSubtitleDelay(ms)
-                                    val sign = if (ms > 0) "+" else ""
-                                    onShowToast("Subtítulos auto-sincronizados ($sign${"%.2f".format(ms / 1000.0)} s)")
-                                }.onFailure { err ->
-                                    onShowToast(err.message ?: "No se pudo sincronizar automáticamente")
-                                }
-                            } finally {
-                                autoSyncingSubtitles = false
-                            }
-                        }
-                    }
                 },
                 onToggleNightMode = onToggleNightMode,
                 onAspectMode = { aspectMode = it },

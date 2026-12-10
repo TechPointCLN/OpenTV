@@ -11,7 +11,7 @@ data class SubtitleCue(
 )
 
 /**
- * Pure subtitle parser, lookup and 1-tap sync ("El diálogo sonó ahora") for Android/Fire TV.
+ * Pure subtitle parser and cue lookup for Android/Fire TV.
  * Keeps external subtitles in memory so delay adjustments and 1-tap sync apply instantaneously
  * without reloading ExoPlayer.
  */
@@ -100,37 +100,6 @@ object SubtitleSync {
             if (timeMs in c.startMs..c.endMs) hits.add(0, c.text)
         }
         return hits.distinct()
-    }
-
-    /**
-     * Computes the subtitle delay (ms) that aligns the nearest cue to [positionMs].
-     * Mirrors PC's `computeOneTapSubDelayMs`: prefers an active cue, else closest start within ±20 s,
-     * rounded to 50 ms and clamped to ±60 s.
-     */
-    fun computeOneTapDelayMs(
-        cues: List<SubtitleCue>,
-        positionMs: Long,
-        currentDelayMs: Long,
-    ): Long? {
-        if (cues.isEmpty() || positionMs < 0L) return null
-        val subTime = positionMs - currentDelayMs
-        var target: SubtitleCue? = null
-        var bestDist = Long.MAX_VALUE
-        for (c in cues) {
-            if (subTime in c.startMs..c.endMs) {
-                target = c
-                break
-            }
-            val dist = abs(c.startMs - subTime)
-            if (dist <= ONE_TAP_WINDOW_MS && dist < bestDist) {
-                bestDist = dist
-                target = c
-            }
-        }
-        if (target == null) return null
-        val raw = positionMs - target.startMs
-        val rounded = (raw.toDouble() / 50.0).roundToLong() * 50L
-        return rounded.coerceIn(-MAX_DELAY_MS, MAX_DELAY_MS)
     }
 
     /** Formats a delay in ms as "+1.5 s", "-0.5 s" or "0.0 s". */

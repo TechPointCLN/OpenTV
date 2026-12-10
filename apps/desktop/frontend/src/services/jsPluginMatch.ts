@@ -338,6 +338,16 @@ export function withRequestLanguage(
   return lang ? { ...headers, 'Accept-Language': lang } : headers;
 }
 
+/**
+ * Title the ranker reads. Some plugins (Xuper <= 1.0.5) already put the quality in
+ * `label`, so append it only when the label does not carry it ("720p · 720p" bug).
+ */
+export function sourceTitle(label: string, quality: string): string {
+  const q = (quality || '').trim();
+  const append = q.length > 0 && q.toLowerCase() !== 'auto' && !label.toLowerCase().includes(q.toLowerCase());
+  return [label, append ? q : ''].filter(Boolean).join(' · ');
+}
+
 /** Short Spanish explanation of a plugin failure for the toast. */
 export function pluginFailureMessage(pluginName: string, err: unknown): string {
   const e = asRecord(err);

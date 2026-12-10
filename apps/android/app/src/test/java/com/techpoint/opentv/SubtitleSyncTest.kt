@@ -3,7 +3,6 @@ package com.techpoint.opentv
 import com.techpoint.opentv.ui.player.SubtitleCue
 import com.techpoint.opentv.ui.player.SubtitleSync
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Test
 
 class SubtitleSyncTest {
@@ -23,19 +22,6 @@ class SubtitleSyncTest {
         assertEquals(2, cues.size)
         assertEquals(listOf("Hola mundo"), SubtitleSync.cueLinesAt(cues, 2_000L))
         assertEquals(emptyList<String>(), SubtitleSync.cueLinesAt(cues, 4_000L))
-    }
-
-    @Test
-    fun `1-tap sync aligns early and late cues and ignores distant gaps`() {
-        val cues = listOf(
-            SubtitleCue(10_000L, 12_000L, "Hola"),
-            SubtitleCue(25_000L, 27_500L, "Adiós"),
-            SubtitleCue(80_000L, 82_000L, "Lejos"),
-        )
-        assertEquals(3_200L, SubtitleSync.computeOneTapDelayMs(cues, 13_200L, 0L))
-        assertEquals(-2_300L, SubtitleSync.computeOneTapDelayMs(cues, 22_700L, 0L))
-        assertEquals(1_100L, SubtitleSync.computeOneTapDelayMs(cues, 11_120L, 0L))
-        assertNull(SubtitleSync.computeOneTapDelayMs(cues, 55_000L, 0L))
     }
 
     @Test

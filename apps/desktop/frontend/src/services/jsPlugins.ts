@@ -9,6 +9,7 @@ import {
   pluginFailureMessage,
   baseDomain,
   sanitizeHeaders,
+  sourceTitle,
   streamsFromResolve,
   withRequestLanguage,
   type CookieJar,
@@ -949,7 +950,8 @@ export class IsolatedJsPluginRunner {
       addonName: plugin.name,
       name: plugin.name,
       // The ranker reads language/quality from these words ("Latino · fastream", "1080p").
-      title: [s.label, s.quality && s.quality !== 'auto' ? s.quality : ''].filter(Boolean).join(' · '),
+      // A plugin may already include the quality in its label; never repeat it.
+      title: sourceTitle(s.label, s.quality),
       url: s.url,
       infoHash: '',
       filename: /mp4/i.test(s.mime) ? 'stream.mp4' : '',

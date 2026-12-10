@@ -898,14 +898,17 @@ export async function fetchStremioStreams(
 }
 
 /**
- * External subtitles in display order: OpenSubtitles (and other subtitle plugins), then SubDL.
- * `onPartial` gets the plugin subtitles first so a slow SubDL answer never delays them.
+ * External subtitles in display order: embedded/local are added by the player, then
+ * OpenSubtitles (and other subtitle plugins) and The Subtitle Database. SubDL is not
+ * queried: it needs a private API key. `releaseName` is the active source's file name,
+ * used by the core for an exact `by-releasename` lookup.
  */
 export async function fetchExternalSubtitles(
   item: MediaItem,
   episode: Episode | null,
   plugins: InstalledPlugin[],
   onPartial?: (subs: ExternalSubtitle[]) => void,
+  releaseName = '',
 ): Promise<ExternalSubtitle[]> {
   const rawId = item.id.replace(/^stremio:/, '');
   const subId = episode
@@ -927,20 +930,24 @@ export async function fetchExternalSubtitles(
           const url = String(s.url || '');
           if (!url.startsWith('http')) return null;
           const lang = String(s.lang || '').toLowerCase();
+          const fpsMilli = Number(s.fpsMilli);
+          const release = String(s.movieReleaseName || s.subtitleFileName || '').trim();
           return {
             id: `${plugin.id}_${idx}`,
             url,
             lang,
-            label: langName(lang),
+            label: release ? `${langName(lang)} · ${release.slice(0, 60)}` : langName(lang),
             // The bundled plugin is shown as the subtitle service, never as a plugin.
             source: isOpenSubs ? 'OpenSubtitles' : plugin.name,
             origin: isOpenSubs ? 'opensubtitles' : 'plugin',
+            release,
+            fps: Number.isFinite(fpsMilli) && fpsMilli > 0 ? fpsMilli / 1000 : undefined,
           };
         })
         .filter((x): x is ExternalSubtitle => x !== null);
     }),
   );
-  const subdl = fetchSubdlSubtitles(item, episode);
+  const tsdb = fetchTsdbSubtitles(item, episode, releaseName);
 
   const seen = new Set<string>();
   const unique = (list: ExternalSubtitle[]) =>
@@ -949,41 +956,61 @@ export async function fetchExternalSubtitles(
       seen.add(s.url);
       return true;
     });
-  // Each source keeps its best entries so a long OpenSubtitles list never hides SubDL.
+  // Each source keeps its best entries so a long OpenSubtitles list never hides TSDB.
   const fromPlugins = orderSubtitles(unique((await pluginBatches).flat())).slice(0, 24);
   if (onPartial && fromPlugins.length > 0) onPartial(fromPlugins);
-  const fromSubdl = orderSubtitles(unique(await subdl)).slice(0, 12);
-  return orderSubtitles([...fromPlugins, ...fromSubdl]);
+  const fromTsdb = orderSubtitles(unique(await tsdb)).slice(0, 12);
+  return orderSubtitles([...fromPlugins, ...fromTsdb]);
 }
 
-/** SubDL through the core (`subdlSearch`); [] when it is not configured or fails. */
-async function fetchSubdlSubtitles(item: MediaItem, episode: Episode | null): Promise<ExternalSubtitle[]> {
+/** The Subtitle Database through the core (`tsdbSearch`); [] when it has nothing. */
+async function fetchTsdbSubtitles(
+  item: MediaItem,
+  episode: Episode | null,
+  releaseName: string,
+): Promise<ExternalSubtitle[]> {
   const imdbId = imdbIdOf(item);
   if (!imdbId) return [];
   try {
-    const params: Record<string, unknown> = { imdbId, kind: item.type === 'movie' ? 'movie' : 'series' };
+    const params: Record<string, unknown> = {
+      imdbId,
+      kind: item.type === 'movie' ? 'movie' : 'series',
+      release: looksLikeRelease(releaseName) ? releaseName.trim() : '',
+    };
     if (episode && item.type !== 'movie') {
       params.season = episode.season;
       params.episode = episode.number;
     }
     const res = await desktopApi.service<{
       available?: boolean;
-      subtitles?: Array<{ id?: string; lang?: string; label?: string; url?: string }>;
-    }>('subdlSearch', params);
+      subtitles?: Array<{
+        id?: string;
+        url?: string;
+        lang?: string;
+        label?: string;
+        release?: string;
+        fps?: number;
+        durationSec?: number;
+      }>;
+    }>('tsdbSearch', params);
     if (!res || res.available === false || !Array.isArray(res.subtitles)) return [];
     return res.subtitles
       .map((s, idx): ExternalSubtitle | null => {
         const url = String(s?.url || '');
         if (!/^https?:\/\//i.test(url)) return null;
         const lang = String(s.lang || '').toLowerCase();
-        const label = String(s.label || '').trim();
+        const release = String(s.release || '').trim();
         return {
-          id: `subdl_${s.id || idx}`,
+          id: String(s.id || `tsdb_${idx}`),
           url,
           lang,
-          label: label && /[a-záéíóúñ]/i.test(label) && !/^[a-z]{2,3}(-[a-z0-9]+)?$/i.test(label) ? label : langName(lang),
-          source: 'SubDL',
-          origin: 'subdl',
+          label: String(s.label || '').trim() || langName(lang),
+          source: 'The Subtitle DB',
+          origin: 'tsdb',
+          release,
+          fps: Number.isFinite(Number(s.fps)) && Number(s.fps) > 0 ? Number(s.fps) : undefined,
+          durationSec:
+            Number.isFinite(Number(s.durationSec)) && Number(s.durationSec) > 0 ? Number(s.durationSec) : undefined,
         };
       })
       .filter((x): x is ExternalSubtitle => x !== null);
@@ -1063,6 +1090,15 @@ function rankSearchResults(all: MediaItem[], clean: string, kidsOnly: boolean): 
     : all;
   // Text match first, then newest first (owner rule).
   return orderSearchResults(allowed, clean).slice(0, 60);
+}
+
+/** A real scene/file name, not a generic `stream.mp4` or a UI label like "Xuper · 720p". */
+function looksLikeRelease(name: string): boolean {
+  const value = name || '';
+  const episodeOrYear = /\b(?:s\d{1,2}e\d{1,3}|(?:19|20)\d{2})\b/i.test(value);
+  const quality = /\b(?:2160p|1080p|720p|480p)\b/i.test(value);
+  const source = /\b(?:web[- ]?dl|webrip|bluray|brrip|hdtv|x264|x265|hevc)\b/i.test(value);
+  return episodeOrYear || (quality && source);
 }
 
 function langName(code: string): string {

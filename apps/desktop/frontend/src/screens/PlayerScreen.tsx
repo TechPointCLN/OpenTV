@@ -1,4 +1,4 @@
-﻿import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Hls from 'hls.js';
 import {
   ArrowLeft,
@@ -18,7 +18,6 @@ import {
   Search,
   Shuffle,
   SkipForward,
-  Sparkles,
   Volume2,
   VolumeX,
   ChevronsLeft,
@@ -61,11 +60,15 @@ import {
   cueTextAt,
   decodeSubtitleBytes,
   maybeGunzip,
-  orderSubtitles,
   parseSubtitles,
-  pickAutoSubtitle,
   type SubtitleCue,
 } from '../services/subtitles';
+import {
+  limitSubtitleChoices,
+  pickBestSubtitle,
+  rankSubtitlesForVideo,
+  type SubtitleVideoContext,
+} from '../services/subtitleRank';
 import { applyNightModeAudio, disposeNightModeAudio } from '../services/audioNightMode';
 import { SourcePickerModal } from '../components/CommonComponents';
 import { pushNotice, type PlayerNotice } from '../services/playerNotice';
@@ -338,11 +341,26 @@ export const PlayerScreen: React.FC<PlayerScreenProps> = ({
   const compatActiveRef = useRef<boolean>(false);
   compatActiveRef.current = compatActive;
   const [probedDuration, setProbedDuration] = useState<number>(0);
+  const [probedFps, setProbedFps] = useState<number>(0);
+  // What the active file says about itself, so the best-matching subtitle can be chosen.
+  const subtitleVideoContext = useMemo<SubtitleVideoContext>(
+    () => ({
+      release: activeSource?.filename?.trim() || activeSource?.title?.trim() || '',
+      durationSec: probedDuration > 0 ? probedDuration : undefined,
+      fps: probedFps > 0 ? probedFps : undefined,
+    }),
+    [activeSource?.filename, activeSource?.title, probedDuration, probedFps],
+  );
+  /** Last subtitle chosen automatically (so a late embedded track can still take priority). */
+  const autoSubIdRef = useRef<string | null>(null);
+  /** Live count of embedded text tracks, readable from the external-fetch closure. */
+  const embeddedTextCountRef = useRef(0);
   const [audioTracks, setAudioTracks] = useState<ProbedAudioTrack[]>([]);
   const [activeAudioIdx, setActiveAudioIdx] = useState<number>(0);
   const activeAudioIdxRef = useRef<number>(0);
   activeAudioIdxRef.current = activeAudioIdx;
   const [embeddedSubs, setEmbeddedSubs] = useState<ExternalSubtitle[]>([]);
+  embeddedTextCountRef.current = embeddedSubs.filter((s) => Boolean(s.url)).length;
   const [audioOpen, setAudioOpen] = useState<boolean>(false);
 
   const [playing, setPlaying] = useState<boolean>(false);
@@ -393,6 +411,9 @@ export const PlayerScreen: React.FC<PlayerScreenProps> = ({
   );
 
   const [extSubs, setExtSubs] = useState<ExternalSubtitle[]>([]);
+  /** Latest external list, readable by the async fetch without waiting for a render. */
+  const externalSubsRef = useRef<ExternalSubtitle[]>([]);
+  externalSubsRef.current = extSubs;
   const [activeSubId, setActiveSubId] = useState<string>('off');
   const activeSubIdRef = useRef<string>('off');
   const playbackPrefsRef = useRef(playbackPrefs);
@@ -858,15 +879,28 @@ export const PlayerScreen: React.FC<PlayerScreenProps> = ({
     activeSubIdRef.current = 'off';
     subCueCacheRef.current.clear();
     setExtSubs(seeded);
+    externalSubsRef.current = seeded;
     setActiveSubId('off');
     setSubCues([]);
 
     if (seeded.length > 0 && playbackPrefsRef.current.subtitlesEnabled) {
       // Sibling files next to a local video are the user's own: fall back to the first one.
-      const autoLocal = pickAutoSubtitle(seeded, playbackPrefsRef.current.preferredSubLang) || seeded[0];
+      const autoLocal = pickBestSubtitle(seeded, playbackPrefsRef.current.preferredSubLang) || seeded[0];
       if (autoLocal) void selectSubtitle(autoLocal);
     }
   }, [item.id, episode?.id, session.initialSubtitles, selectSubtitle]);
+
+  // Embedded tracks are the absolute priority: the file's own subtitles match its timing
+  // exactly. A late probe may arrive after an online subtitle was auto-picked, so replace
+  // only that automatic choice (never a track the viewer picked by hand).
+  useEffect(() => {
+    if (embeddedSubs.length === 0 || !playbackPrefsRef.current.subtitlesEnabled) return;
+    if (activeSubIdRef.current !== 'off' && activeSubIdRef.current !== autoSubIdRef.current) return;
+    const auto = pickBestSubtitle(embeddedSubs, playbackPrefsRef.current.preferredSubLang, subtitleVideoContext);
+    if (!auto) return;
+    autoSubIdRef.current = auto.id;
+    void selectSubtitle(auto);
+  }, [embeddedSubs, selectSubtitle, subtitleVideoContext.release]);
 
   // Only re-query subtitle plugins when the set of enabled subtitle plugins really changes
   // (the plugin array identity changes on every store save, e.g. each progress tick).
@@ -907,10 +941,21 @@ export const PlayerScreen: React.FC<PlayerScreenProps> = ({
           ...s,
           url: proxied?.subtitles?.[idx]?.url || s.url,
         }));
-        setExtSubs((prev) => {
-          const seen = new Set(prev.map((x) => x.directUrl || x.url));
-          return [...mapped.filter((x) => !seen.has(x.directUrl || x.url)), ...prev];
-        });
+        const seen = new Set(externalSubsRef.current.map((x) => x.directUrl || x.url));
+        const next = [...mapped.filter((x) => !seen.has(x.directUrl || x.url)), ...externalSubsRef.current];
+        externalSubsRef.current = next;
+        setExtSubs(next);
+        if (
+          (activeSubIdRef.current === 'off' || activeSubIdRef.current === autoSubIdRef.current) &&
+          embeddedTextCountRef.current === 0 &&
+          playbackPrefsRef.current.subtitlesEnabled
+        ) {
+          const autoSub = pickBestSubtitle(next, playbackPrefsRef.current.preferredSubLang, subtitleVideoContext);
+          if (autoSub && autoSub.id !== activeSubIdRef.current) {
+            autoSubIdRef.current = autoSub.id;
+            void selectSubtitle(autoSub);
+          }
+        }
       });
     return () => {
       alive = false;
@@ -945,25 +990,36 @@ export const PlayerScreen: React.FC<PlayerScreenProps> = ({
         url: proxiedUrl.get(s.id) || s.url,
         directUrl: s.url,
       }));
-      setExtSubs((prev) => {
-        const seen = new Set(prev.map((x) => x.id));
-        return [...prev, ...mapped.filter((x) => !seen.has(x.id))];
-      });
-
-      // Auto-select only when the user has no active subtitle selection.
-      if (activeSubIdRef.current === 'off' && playbackPrefsRef.current.subtitlesEnabled) {
-        const seeded = session.initialSubtitles || [];
-        if (seeded.length === 0) {
-          const autoSub = pickAutoSubtitle(orderSubtitles(mapped), playbackPrefsRef.current.preferredSubLang);
-          if (autoSub && alive) void selectSubtitle(autoSub);
+      const seen = new Set(externalSubsRef.current.map((x) => x.id));
+      const next = [...externalSubsRef.current, ...mapped.filter((x) => !seen.has(x.id))];
+      externalSubsRef.current = next;
+      setExtSubs(next);
+      // Auto-select only when the viewer has no manual choice. This runs for the partial
+      // OpenSubtitles list and again for the final TSDB list, so a better release/FPS
+      // match can replace the first automatic pick.
+      if (
+        (activeSubIdRef.current === 'off' || activeSubIdRef.current === autoSubIdRef.current) &&
+        embeddedTextCountRef.current === 0 &&
+        playbackPrefsRef.current.subtitlesEnabled
+      ) {
+        const autoSub = pickBestSubtitle(next, playbackPrefsRef.current.preferredSubLang, subtitleVideoContext);
+        if (autoSub && autoSub.id !== activeSubIdRef.current) {
+          autoSubIdRef.current = autoSub.id;
+          void selectSubtitle(autoSub);
         }
       }
     };
     // Sequential: the final list only adds what the partial one did not have.
     let chain = Promise.resolve();
-    void fetchExternalSubtitles(item, episode, pluginsRef.current, (partial) => {
-      chain = chain.then(() => apply(partial));
-    })
+    void fetchExternalSubtitles(
+      item,
+      episode,
+      pluginsRef.current,
+      (partial) => {
+        chain = chain.then(() => apply(partial));
+      },
+      subtitleVideoContext.release || '',
+    )
       .then((subs) => {
         chain = chain.then(() => apply(subs));
         return chain;
@@ -973,7 +1029,20 @@ export const PlayerScreen: React.FC<PlayerScreenProps> = ({
       alive = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [item.id, episode?.id, subPluginsKey, session.initialSubtitles, selectSubtitle]);
+  }, [item.id, episode?.id, subPluginsKey, session.initialSubtitles, selectSubtitle, subtitleVideoContext.release]);
+
+  // The probe often finishes after the subtitle search: re-evaluate the automatic pick
+  // with the real FPS/duration, but never override a manual choice.
+  useEffect(() => {
+    if (!playbackPrefsRef.current.subtitlesEnabled) return;
+    if (embeddedTextCountRef.current > 0) return;
+    if (extSubs.length === 0) return;
+    if (activeSubIdRef.current !== 'off' && activeSubIdRef.current !== autoSubIdRef.current) return;
+    const best = pickBestSubtitle(extSubs, playbackPrefsRef.current.preferredSubLang, subtitleVideoContext);
+    if (!best || best.id === activeSubIdRef.current) return;
+    autoSubIdRef.current = best.id;
+    void selectSubtitle(best);
+  }, [probedDuration, probedFps]);
 
   useEffect(() => {
     unmountedRef.current = false;
@@ -1136,6 +1205,7 @@ export const PlayerScreen: React.FC<PlayerScreenProps> = ({
     setCompatBadge('');
     setCompatActive(false);
     setProbedDuration(0);
+    setProbedFps(0);
     // The <video> duration belongs to the previous source until the new one reports its own.
     setDuration(0);
     setAudioTracks([]);
@@ -1252,6 +1322,7 @@ export const PlayerScreen: React.FC<PlayerScreenProps> = ({
         if (!alive) return;
         if (probe?.available) {
           if (probe.durationSec && probe.durationSec > 0) setProbedDuration(probe.durationSec);
+          if (probe.frameRate && probe.frameRate > 0) setProbedFps(probe.frameRate);
           probedHevcRef.current = probe.videoCodec === 'hevc';
           const tracks = probe.audioTracks || [];
           setAudioTracks(tracks);
@@ -1289,6 +1360,7 @@ export const PlayerScreen: React.FC<PlayerScreenProps> = ({
           .then(async (probe) => {
             if (!alive || !probe?.available) return;
             if (probe.durationSec && probe.durationSec > 0) setProbedDuration(probe.durationSec);
+            if (probe.frameRate && probe.frameRate > 0) setProbedFps(probe.frameRate);
             probedHevcRef.current = probe.videoCodec === 'hevc';
             const tracks = probe.audioTracks || [];
             setAudioTracks(tracks);
@@ -1564,60 +1636,6 @@ export const PlayerScreen: React.FC<PlayerScreenProps> = ({
     notify(next ? 'Modo Noche activado · voces claras' : 'Modo Noche desactivado');
   }, [notify, onToggleNightMode, playbackPrefs.nightMode]);
 
-  const [autoSyncingSub, setAutoSyncingSub] = useState(false);
-
-  const handleAutoSyncSub = useCallback(async () => {
-    if (autoSyncingSub) return;
-    if (activeSubId === 'off' || subCues.length === 0) {
-      notify('Activa un subtítulo primero');
-      return;
-    }
-    const mediaUrl = rawStreamUrlRef.current || resolvedUrl;
-    if (!mediaUrl) {
-      notify('Espera a que el video comience a reproducirse');
-      return;
-    }
-    setAutoSyncingSub(true);
-    notify('Analizando audio para sincronizar subtítulos…');
-    try {
-      const fmtTs = (sec: number) => {
-        const ms = Math.max(0, Math.round(sec * 1000));
-        const h = Math.floor(ms / 3_600_000);
-        const m = Math.floor((ms % 3_600_000) / 60_000);
-        const s = Math.floor((ms % 60_000) / 1000);
-        const r = ms % 1000;
-        return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')},${String(r).padStart(3, '0')}`;
-      };
-      const srtText = subCues
-        .map((c, idx) => `${idx + 1}\n${fmtTs(c.start)} --> ${fmtTs(c.end)}\nx`)
-        .join('\n\n');
-      const startSec = Math.max(0, currentTimeRef.current - 5);
-      const res = await desktopApi.service<{ ok?: boolean; offsetMs?: number; errorText?: string }>(
-        'autoSyncSubtitles',
-        {
-          mediaUrl,
-          headers: activeSource?.headers || {},
-          startSec,
-          durationSec: 45,
-          subtitleText: srtText,
-          maxShiftMs: 15_000,
-        },
-      );
-      if (!res?.ok || typeof res.offsetMs !== 'number') {
-        notify(res?.errorText || 'No se pudo sincronizar automáticamente en esta escena');
-        return;
-      }
-      const clamped = Math.max(-30_000, Math.min(30_000, Math.round(res.offsetMs / 50) * 50));
-      onUpdateSubtitleStyle((s) => ({ ...s, delayMs: clamped }));
-      const sign = clamped > 0 ? '+' : '';
-      notify(`Subtítulos auto-sincronizados (${sign}${(clamped / 1000).toFixed(2)} s)`);
-    } catch {
-      notify('No se pudo analizar el audio para sincronizar');
-    } finally {
-      setAutoSyncingSub(false);
-    }
-  }, [activeSource?.headers, activeSubId, autoSyncingSub, notify, onUpdateSubtitleStyle, resolvedUrl, subCues]);
-
   const playNextEpisode = useCallback(() => {
     if (!nextEpisode) return;
     setNextCountdown(null);
@@ -1831,6 +1849,7 @@ export const PlayerScreen: React.FC<PlayerScreenProps> = ({
         subCueCacheRef.current.set(id, cues);
         setExtSubs((prev) => [...prev, { id, url: '', lang: 'es', label: file.name, source: 'Archivo de tu equipo' }]);
         activeSubIdRef.current = id;
+        autoSubIdRef.current = null;
         setActiveSubId(id);
         setSubCues(cues);
         notify('Subtítulo cargado');
@@ -1883,6 +1902,7 @@ export const PlayerScreen: React.FC<PlayerScreenProps> = ({
         const res = await probeMedia(resolvedUrl, activeSource?.headers || {});
         if (!alive) return;
         if (res && typeof res.durationSec === 'number' && res.durationSec > 0) setProbedDuration(res.durationSec);
+    if (res && typeof res.frameRate === 'number' && res.frameRate > 0) setProbedFps(res.frameRate);
       } catch {}
     };
     void probe();
@@ -2186,8 +2206,13 @@ export const PlayerScreen: React.FC<PlayerScreenProps> = ({
   };
   timeSigRef.current = timeSignatureRef.current(playbackSec);
 
-  // Embedded first, then OpenSubtitles, SubDL and SubtitleCat (Latin-American Spanish first in each).
-  const allSubs = useMemo(() => orderSubtitles([...embeddedSubs, ...extSubs]), [embeddedSubs, extSubs]);
+  // Embedded first, then the best release/FPS match, then language. Only a few choices
+  // are shown (3 per language) so the panel stays light on a 1 GB TV.
+  const allSubs = useMemo(
+    () => rankSubtitlesForVideo([...embeddedSubs, ...extSubs], subtitleVideoContext),
+    [embeddedSubs, extSubs, subtitleVideoContext],
+  );
+  const shownSubs = useMemo(() => limitSubtitleChoices(allSubs), [allSubs]);
 
   const translateSubtitleToSpanish = useCallback(async () => {
     if (subTranslating) return;
@@ -2901,16 +2926,6 @@ export const PlayerScreen: React.FC<PlayerScreenProps> = ({
                 </button>
               </div>
             </div>
-            <button
-              type="button"
-              disabled={activeSubId === 'off' || subCues.length === 0 || autoSyncingSub}
-              onClick={() => void handleAutoSyncSub()}
-              style={{ backgroundColor: 'var(--ot-accent)', color: 'var(--ot-accent-ink)' }}
-              className="flex w-full items-center justify-center gap-2 rounded-xl px-3 py-2 text-[12.5px] font-bold transition hover:brightness-90 disabled:cursor-not-allowed disabled:opacity-40 cursor-pointer"
-            >
-              <Sparkles className="h-3.5 w-3.5" />
-              <span>{autoSyncingSub ? 'Analizando audio…' : 'Auto-sincronizar con audio'}</span>
-            </button>
           </div>
 
           <div className="space-y-2.5 border-b border-white/[0.08] px-5 py-3.5">
@@ -3011,6 +3026,7 @@ export const PlayerScreen: React.FC<PlayerScreenProps> = ({
               type="button"
               onClick={() => {
                 if (activeSubId !== 'off') notify('Subtítulos desactivados');
+                autoSubIdRef.current = null;
                 void selectSubtitle(null);
               }}
               className={`flex w-full items-center justify-between rounded-xl px-4 py-3 text-left text-[14px] font-semibold cursor-pointer ${
@@ -3023,12 +3039,13 @@ export const PlayerScreen: React.FC<PlayerScreenProps> = ({
 
             {loadingSub && <div className="px-4 py-2 text-[13px] text-white/55">Cargando subtítulo…</div>}
 
-            {allSubs.map((s, idx) => (
+            {shownSubs.map((s, idx) => (
               <button
                 key={s.id}
                 type="button"
                 onClick={() => {
                   if (activeSubId !== s.id) notify(`Subtítulos: ${s.label}`);
+                  autoSubIdRef.current = null;
                   void selectSubtitle(s);
                 }}
                 className={`flex w-full items-center justify-between rounded-xl px-4 py-3 text-left transition cursor-pointer ${
@@ -3045,7 +3062,7 @@ export const PlayerScreen: React.FC<PlayerScreenProps> = ({
               </button>
             ))}
 
-            {allSubs.length === 0 && (
+            {shownSubs.length === 0 && (
               <div className="px-4 py-8 text-center text-[13.5px] text-white/50">
                 No hay subtítulos todavía. Usa «Buscar» o carga un archivo de tu equipo.
               </div>

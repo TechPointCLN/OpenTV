@@ -8,6 +8,7 @@ import {
   pickSearchHits,
   pluginFailureMessage,
   sanitizeHeaders,
+  sourceTitle,
   streamsFromResolve,
   withRequestLanguage,
   type CookieJar,
@@ -192,5 +193,13 @@ describe('pluginFailureMessage', () => {
     expect(pluginFailureMessage('Cuevana Pro', { message: 'Sin coincidencias', code: 'not_found' })).toBe(
       'Cuevana Pro: no encontró este título',
     );
+  });
+});
+
+describe('sourceTitle', () => {
+  it('does not repeat a quality already present in the plugin label', () => {
+    expect(sourceTitle('Xuper · 720p', '720p')).toBe('Xuper · 720p');
+    expect(sourceTitle('Latino · Xuper', '720p')).toBe('Latino · Xuper · 720p');
+    expect(sourceTitle('Peli · 1080p', '720p')).toBe('Peli · 1080p · 720p');
   });
 });

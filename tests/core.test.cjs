@@ -258,6 +258,13 @@ test('the Android page sends arrays and objects as JSON in the address', { skip:
   assert.ok(r.json.programmes.ch1.length >= 1);
 });
 
+test('tsdbSearch is reachable and rejects an invalid id without the network', { skip }, async () => {
+  const r = await call('tsdbSearch', { imdbId: 'not-an-id' });
+  assert.equal(r.status, 200);
+  assert.equal(r.json.returnValue, true);
+  assert.deepEqual(r.json.subtitles, []);
+});
+
 test('an unknown method is an error, not a crash', { skip }, async () => {
   for (const m of ['noExiste', 'mediaDuration', 'netdiag']) {
     const r = await call(m);

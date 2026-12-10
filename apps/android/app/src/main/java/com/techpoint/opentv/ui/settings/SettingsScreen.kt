@@ -167,6 +167,7 @@ fun SettingsScreen(
     onExportBackup: () -> Unit,
     onImportBackup: () -> Unit,
     onClearHistory: () -> Unit,
+    onRemoveProgress: (String) -> Unit = {},
     onUpdateAppearance: ((AppearancePrefs) -> AppearancePrefs) -> Unit,
     onUpdatePlayback: ((PlaybackPrefs) -> PlaybackPrefs) -> Unit,
     onSaveParental: (String, Boolean) -> Unit,
@@ -364,6 +365,7 @@ fun SettingsScreen(
                 onExportBackup = onExportBackup,
                 onImportBackup = onImportBackup,
                 onClearHistory = onClearHistory,
+                onRemoveProgress = onRemoveProgress,
                 onUpdateAppearance = onUpdateAppearance,
                 onUpdatePlayback = onUpdatePlayback,
                 onSaveParental = onSaveParental,
@@ -537,6 +539,7 @@ private fun SettingsDetailPanel(
     onExportBackup: () -> Unit,
     onImportBackup: () -> Unit,
     onClearHistory: () -> Unit,
+    onRemoveProgress: (String) -> Unit,
     onUpdateAppearance: ((AppearancePrefs) -> AppearancePrefs) -> Unit,
     onUpdatePlayback: ((PlaybackPrefs) -> PlaybackPrefs) -> Unit,
     onSaveParental: (String, Boolean) -> Unit,
@@ -622,7 +625,8 @@ private fun SettingsDetailPanel(
                 "history" -> historyItems
                 else -> bucket.myList
             }
-            val removable = shownTab != "history"
+            // History is removable too: ☰ / long OK removes the title from "Seguir viendo".
+            val removable = true
             val gridFocus = remember { FocusRequester() }
             val tabsFocus = remember { FocusRequester() }
             var confirmClearHistory by remember { mutableStateOf(false) }
@@ -701,12 +705,19 @@ private fun SettingsDetailPanel(
                             onClick = { onOpenDetail(item) },
                             onLongClick = if (removable) {
                                 {
-                                    if (shownTab == "mylist") {
-                                        onRemoveFromMyList(item)
-                                        onShowToast("Se quitó de Mi lista")
-                                    } else {
-                                        onRemoveFavorite(item)
-                                        onShowToast("Se quitó de favoritos")
+                                    when (shownTab) {
+                                        "history" -> {
+                                            onRemoveProgress(item.id)
+                                            onShowToast("Se quitó de Seguir viendo")
+                                        }
+                                        "mylist" -> {
+                                            onRemoveFromMyList(item)
+                                            onShowToast("Se quitó de Mi lista")
+                                        }
+                                        else -> {
+                                            onRemoveFavorite(item)
+                                            onShowToast("Se quitó de favoritos")
+                                        }
                                     }
                                     refocusIdx = idx
                                 }

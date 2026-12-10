@@ -14,7 +14,7 @@ import type {
 import { PRESET_M3U_LISTS, isBuiltinUrl, isRetiredM3uUrl, seedBuiltinPlugins, stremioBaseFromUrl } from '../services/catalogs';
 import { jsPluginRunner } from '../services/jsPlugins';
 import { clearSourceSearchCache } from '../services/sourceSearch';
-import { desktopApi } from '../services/tauri';
+import { desktopApi, getAppVersion } from '../services/tauri';
 import { withThemeDefault } from '../services/theme';
 
 const STORAGE_KEY = 'opentv_v2_state';
@@ -118,6 +118,20 @@ function normalizeBucket(b: Partial<ProfileBucket> | undefined): ProfileBucket {
 }
 
 function loadInitialState(): PersistedState {
+  // One-time plugin code refresh per app version: a new installer always starts with
+  // fresh sources, so a plugin-side fix never stays behind an old cache. The literal is
+  // an extra revision for builds that keep the same version number.
+  try {
+    const stampKey = 'opentv_plugin_code_stamp';
+    const stamp = `${getAppVersion()}-2026-12-09-sources`;
+    if (localStorage.getItem(stampKey) !== stamp) {
+      jsPluginRunner.clearAllCachedCode();
+      localStorage.setItem(stampKey, stamp);
+    }
+  } catch {
+    /* ignore */
+  }
+
   const base = defaultState();
   try {
     const raw = localStorage.getItem(STORAGE_KEY);

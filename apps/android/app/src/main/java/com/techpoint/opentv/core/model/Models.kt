@@ -129,6 +129,12 @@ data class ExternalSubtitle(
     val lang: String,
     val label: String,
     val source: String = "OpenSubtitles",
+    /** Scene release / file name announced by the provider (used to match the video). */
+    val release: String = "",
+    /** Subtitle frame rate when known (OpenSubtitles fpsMilli, TSDB fps). */
+    val fps: Double = 0.0,
+    /** Subtitle duration in seconds when known (TSDB). */
+    val durationSec: Double = 0.0,
 )
 
 @Immutable

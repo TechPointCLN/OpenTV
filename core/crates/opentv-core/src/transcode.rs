@@ -86,6 +86,9 @@ pub struct ProbeResult {
     pub video_codec: String,
     #[serde(rename = "videoPixFmt")]
     pub video_pix_fmt: String,
+    /** Real frame rate from the container, e.g. 23.976; 0 when unknown. */
+    #[serde(rename = "frameRate", default)]
+    pub frame_rate: f64,
     #[serde(rename = "tenBit")]
     pub ten_bit: bool,
     #[serde(rename = "audioTracks")]
@@ -339,6 +342,7 @@ pub fn parse_ffmpeg_probe(stderr: &str) -> ProbeResult {
     let mut container = String::new();
     let mut video_codec = String::new();
     let mut video_pix_fmt = String::new();
+    let mut frame_rate = 0.0f64;
     let mut ten_bit = false;
     let mut audio_tracks: Vec<AudioTrackInfo> = Vec::new();
     let mut subtitle_tracks: Vec<SubtitleTrackInfo> = Vec::new();
@@ -407,6 +411,14 @@ pub fn parse_ffmpeg_probe(stderr: &str) -> ProbeResult {
                         .map(|s| s.trim().split('(').next().unwrap_or("").trim())
                     {
                         video_pix_fmt = pf.to_string();
+                    }
+                    if frame_rate == 0.0 {
+                        for part in rest.split(',') {
+                            if let Some(fps) = part.trim().strip_suffix(" fps") {
+                                frame_rate = fps.trim().parse().unwrap_or(0.0);
+                                break;
+                            }
+                        }
                     }
                     last = LastTrack::None;
                 }
@@ -532,6 +544,7 @@ pub fn parse_ffmpeg_probe(stderr: &str) -> ProbeResult {
         container,
         video_codec,
         video_pix_fmt,
+        frame_rate,
         ten_bit,
         audio_tracks,
         subtitle_tracks,
@@ -1197,6 +1210,7 @@ Input #0, matroska,webm, from 'http://127.0.0.1:8910/t/abc/movie.mkv':
         let res = parse_ffmpeg_probe(sample);
         assert!((res.duration_sec - 8075.5).abs() < 0.01);
         assert_eq!(res.video_codec, "h264");
+        assert!((res.frame_rate - 23.98).abs() < 0.01);
         assert!(!res.ten_bit);
         assert_eq!(res.recommendation, "videoCopy");
         assert_eq!(res.audio_tracks.len(), 2);

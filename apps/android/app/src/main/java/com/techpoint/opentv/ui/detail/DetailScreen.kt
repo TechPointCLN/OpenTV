@@ -90,6 +90,7 @@ import com.techpoint.opentv.ui.theme.OpenTvColors
 import com.techpoint.opentv.ui.theme.V1Icons
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.withContext
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import com.techpoint.opentv.core.model.PlaybackPrefs
@@ -274,6 +275,24 @@ fun DetailScreen(
         fun combinedSnapshot(): List<StreamSource> =
             synchronized(stremioSoFar) { stremioSoFar.toList() } + synchronized(jsSoFar) { jsSoFar.toList() }
 
+        // Partial rankings used to run on the UI thread for every plugin answer. On a
+        // 1 GB Fire TV that shows up as a stutter while "Buscar fuentes" fills in. Rank
+        // in the background and publish at most every 200 ms; the final list below is
+        // always ranked once more, so nothing is lost.
+        var partialRankJob: Job? = null
+        var lastPartialRankAt = 0L
+        fun publishPartial() {
+            if (!progressive) return
+            val now = System.currentTimeMillis()
+            if (now - lastPartialRankAt < 200L || partialRankJob?.isActive == true) return
+            lastPartialRankAt = now
+            partialRankJob = scope.launch {
+                val snapshot = combinedSnapshot()
+                val ranked = withContext(Dispatchers.Default) { rankNow(snapshot) }
+                sources = ranked
+            }
+        }
+
         val stremioJob: kotlinx.coroutines.Deferred<List<StreamSource>>? = if (mode == "direct") null else scope.async {
             val targets = when {
                 providerId != null -> plugins.filter { !it.disabled && it.id == providerId && it.hasStream && it.kind != "kino-js" }
@@ -283,7 +302,7 @@ fun DetailScreen(
             else stremio.fetchStreams(detail.item, ep, targets) { found ->
                 if (found.isNotEmpty()) {
                     stremioSoFar.addAll(found)
-                    if (progressive) sources = rankNow(combinedSnapshot())
+                    publishPartial()
                 }
             }
         }
@@ -309,9 +328,9 @@ fun DetailScreen(
                         wave,
                         plugins,
                     ) { _, found, _ ->
-                        if (progressive && found.isNotEmpty()) {
+                        if (found.isNotEmpty()) {
                             jsSoFar.addAll(found)
-                            sources = rankNow(combinedSnapshot())
+                            publishPartial()
                         }
                     }
                 }
@@ -321,9 +340,10 @@ fun DetailScreen(
 
         val stremioList = stremioJob?.await().orEmpty()
         val jsList = jsJob?.await().orEmpty()
+        partialRankJob?.cancel()
         val deduped = (combinedSnapshot() + stremioList + jsList)
             .distinctBy { it.url.ifBlank { it.infoHash }.ifBlank { it.id } }
-        val ranked = rankNow(deduped)
+        val ranked = withContext(Dispatchers.Default) { rankNow(deduped) }
         sources = ranked
         if (ranked.isNotEmpty() && mode == "full" && providerId == null) {
             sourcesCache["${detail.item.id}_${ep?.id ?: "movie"}_$activePluginsSig"] = System.currentTimeMillis() to ranked
