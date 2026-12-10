@@ -273,6 +273,9 @@ fun VodPlayerScreen(
     var activeExternalSubId by remember(episode?.id, initialSource?.id) { mutableStateOf<String?>(null) }
     // Embedded tracks are the absolute priority until the viewer chooses something by hand.
     var subtitlesManuallyChosen by remember(item.id, episode?.id) { mutableStateOf(false) }
+    // Track set for which the embedded Spanish/English track was already auto-enabled.
+    var autoTextSignature by remember(item.id, episode?.id) { mutableStateOf("") }
+    var autoTextDone by remember(item.id, episode?.id, initialSource?.id) { mutableStateOf(false) }
     // Phone "Audio y subtítulos" button: focus returns to it when the panel was opened by keyboard/D-pad.
     val tracksButtonFocus = remember { FocusRequester() }
     var tracksButtonFocused by remember { mutableStateOf(false) }
@@ -637,15 +640,31 @@ fun VodPlayerScreen(
     // (or English when there is no Spanish) as soon as Media3 reports the tracks. The
     // viewer can still choose "Desactivados" or another track; that manual choice wins.
     LaunchedEffect(state.textTracks, activeExternalSubId, subtitlesManuallyChosen) {
-        if (subtitlesManuallyChosen || activeExternalSubId != null || state.textTracks.isEmpty()) {
+        if (autoTextDone || subtitlesManuallyChosen || activeExternalSubId != null || state.textTracks.isEmpty()) {
             return@LaunchedEffect
         }
-        val chosen = state.textTracks.firstOrNull {
-            !it.selected && SubtitleOrder.isSpanish(it.language, it.label)
-        } ?: state.textTracks.firstOrNull {
-            !it.selected && SubtitleOrder.isEnglish(it.language, it.label)
+        // Only auto-enable text when the file has no selected track yet. Files from
+        // torrents often carry two tracks with the same language name: picking "the
+        // first unselected Spanish track" would keep alternating between them (the
+        // other one is always unselected), which made the subtitles flicker.
+        if (state.textTracks.any { it.selected }) {
+            autoTextDone = true
+            return@LaunchedEffect
         }
-        if (chosen != null) player.selectTextTrack(chosen)
+        // One attempt per track set: if Media3 does not reflect the selection, do not
+        // retry forever (that also made the cues blink).
+        val signature = state.textTracks.joinToString("|") { "${it.groupIndex}:${it.trackIndex}" }
+        if (autoTextSignature == signature) return@LaunchedEffect
+        val chosen = state.textTracks.firstOrNull {
+            SubtitleOrder.isSpanish(it.language, it.label)
+        } ?: state.textTracks.firstOrNull {
+            SubtitleOrder.isEnglish(it.language, it.label)
+        }
+        autoTextDone = true
+        if (chosen != null) {
+            autoTextSignature = signature
+            player.selectTextTrack(chosen)
+        }
     }
 
     // Bundled subtitles delivered by the source itself (Xuper's synced tracks) are the
@@ -1536,11 +1555,13 @@ fun VodPlayerScreen(
                 canPickLocalFile = !ui.isTv,
                 onSelectAudio = { player.selectAudioTrack(it) },
                 onSelectText = { track ->
+                    autoTextDone = true
                     subtitlesManuallyChosen = true
                     activeExternalSubId = null
                     player.selectTextTrack(track)
                 },
                 onSelectExternal = { sub ->
+                    autoTextDone = true
                     subtitlesManuallyChosen = true
                     activeExternalSubId = sub.id
                     player.attachExternalSubtitle(sub.url, sub.lang, sub.label)
