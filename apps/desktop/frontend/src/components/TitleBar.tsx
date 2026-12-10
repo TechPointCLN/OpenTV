@@ -1,5 +1,5 @@
 import React from 'react';
-import { Download, Maximize2, Minimize2, Minus, Pin, Square, X } from 'lucide-react';
+import { Download, Maximize, Minimize, Minus, Pin, Square, X } from 'lucide-react';
 import { desktopApi } from '../services/tauri';
 import { OpenTvLogo } from './CommonComponents';
 
@@ -88,7 +88,7 @@ export const TitleBar: React.FC<TitleBarProps> = ({
           title="Pantalla completa (F11)"
           className="ml-1 mr-2 inline-flex h-[26px] w-7 items-center justify-center rounded-md text-fg/55 light:text-muted transition hover:bg-fg/10 hover:text-fg cursor-pointer"
         >
-          {isFullscreen ? <Minimize2 className="h-[14px] w-[14px]" /> : <Maximize2 className="h-[14px] w-[14px]" />}
+          {isFullscreen ? <Minimize className="h-[14px] w-[14px]" /> : <Maximize className="h-[14px] w-[14px]" />}
         </button>
 
         <button

@@ -164,7 +164,7 @@ internal fun PlayerTracksPanel(
                 else TrackLabels.languageName(sub.lang) ?: sub.label.ifBlank { "Subtítulo" }
             val sameName = shown.groupingBy(::subName).eachCount()
             val seen = HashMap<String, Int>()
-            shown.forEach { sub ->
+            shown.forEachIndexed { idx, sub ->
                 val name = subName(sub)
                 val n = (seen[name] ?: 0) + 1
                 seen[name] = n
@@ -175,7 +175,8 @@ internal fun PlayerTracksPanel(
                 )
                     .filter { it.isNotBlank() }
                     .joinToString(" · ")
-                add(PanelEntry("x:${sub.id}", name, detail, sub.id == activeExternalId) { onSelectExternal(sub) })
+                // The index keeps keys unique even when two files expose the same id.
+                add(PanelEntry("x:${sub.id}:$idx", name, detail, sub.id == activeExternalId) { onSelectExternal(sub) })
             }
             if (canTranslateSub) {
                 add(
