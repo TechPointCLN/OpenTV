@@ -1,5 +1,13 @@
 # Cambios
 
+## 3.0.7 — Recorte de pósters en TV corregido (2026-12-10)
+
+### Android TV / Fire TV
+- **Primer póster:** al ir hasta la derecha y volver a la izquierda, la fila ya no se detiene debajo de la barra lateral; el primer póster queda completo.
+- **Póster enfocado:** la fila reserva 10 dp arriba y abajo para absorber el zoom del foco (1.08×), así el marco blanco no se recorta.
+- **Borrar en Seguir viendo:** el foco pasa al siguiente o anterior elemento restante; solo va al póster principal cuando la fila queda vacía.
+- **Navegación:** se mantiene el desplazamiento solo cuando el póster o la fila salen de la zona visible; sin saltos de 2–3 pósters.
+
 ## 3.0.6 — Navegación TV estable, subtítulos de torrents y panel único en PC (2026-12-10)
 
 ### Android TV / Fire TV

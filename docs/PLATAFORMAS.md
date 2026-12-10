@@ -1,4 +1,4 @@
-# Plataformas y arquitectura de OpenTV v3.0.6
+# Plataformas y arquitectura de OpenTV v3.0.7
 
 ## 1. Núcleo unificado en Rust (`core/`)
 
@@ -45,9 +45,11 @@ Todo el backend vive una sola vez en `core/crates/opentv-core`:
 - La selección manual del espectador sigue teniendo prioridad y desactiva el auto-seleccionado.
 
 ### Navegación D-pad en TV
-- Las filas usan `RowScrollSpec` con una zona cómoda (28 dp a la izquierda, 72 dp a la derecha) en vez de centrar cada póster.
+- Las filas usan `RowScrollSpec` con una zona cómoda desde `ContentStart` (120 dp) a la izquierda y `ContentEnd` (60 dp) a la derecha, en vez de centrar cada póster.
 - La página vertical solo se desplaza cuando la fila enfocada no está completamente visible. Si ya se ve, no se lanza una animación de scroll.
-- Esto evita que el foco salte 2–3 pósters o filas completas al pulsar rápido.
+- La fila reserva 20 dp verticales extra y centra las tarjetas para que el zoom de foco 1.08× no recorte el marco blanco.
+- Esto evita que el foco salte 2–3 pósters o filas completas al pulsar rápido y que el primer póster quede debajo de la barra lateral al volver desde la derecha.
+- Al borrar una tarjeta de Seguir viendo, `pendingContinueFocus` apunta a la siguiente o anterior; `TvContinueCard` usa `LaunchedEffect(restoreFocus)` para reclamar el foco aunque la tarjeta ya estuviera compuesta. El póster principal solo recupera el foco cuando la fila queda vacía.
 
 ### Reproductor de PC
 - Nuevo `PlayerSettingsPanel.tsx`: un único engranaje abre un panel con navegación interna para reproducción, video, audio/subtítulos y herramientas. Usa blanco/negro/grises, sin acento rojo.

@@ -306,8 +306,10 @@ fun TvHomeCatalog(
     // poster made the row visibly jump 2-3 cards on fast D-pad presses.
     val rowSpec: BringIntoViewSpec = remember(density) {
         RowScrollSpec(
-            lead = with(density) { 28.dp.toPx() },
-            trail = with(density) { 72.dp.toPx() },
+            // Keep the first poster clear of the left rail: the old 28dp lead let the
+            // row settle underneath the rail, so returning from the right clipped it.
+            lead = with(density) { ContentStart.toPx() },
+            trail = with(density) { ContentEnd.toPx() },
         )
     }
 
@@ -506,10 +508,13 @@ private fun TvRow(
             LazyRow(
                 contentPadding = PaddingValues(start = ContentStart, end = ContentEnd),
                 horizontalArrangement = Arrangement.spacedBy(13.dp),
+                verticalAlignment = Alignment.CenterVertically,
                 // ↑/↓ back into a row lands on the card that was focused there, not the nearest one.
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(rowHeight)
+                    // 10dp of breathing room above/below absorbs the 1.08 focus scale
+                    // without the white frame being clipped by the row bounds.
+                    .height(rowHeight + 20.dp)
                     .focusProperties { enter = { memory.last ?: FocusRequester.Default } },
                 content = content,
             )
@@ -551,8 +556,14 @@ fun TvPosterCard(
     )
     val shape = RoundedCornerShape(8.dp)
     val fr = remember { FocusRequester() }
-    if (restoreFocus) {
-        LaunchedEffect(Unit) { delay(60L); runCatching { fr.requestFocus() } }
+    // The target card usually already exists when another one is removed. Keying the
+    // effect to restoreFocus (not Unit) is what moves focus to it instead of letting
+    // Compose fall back to the hero.
+    LaunchedEffect(restoreFocus) {
+        if (restoreFocus) {
+            delay(60L)
+            runCatching { fr.requestFocus() }
+        }
     }
     val rowMemory = LocalRowFocusMemory.current
     if (rowMemory != null) {
@@ -670,8 +681,14 @@ private fun TvContinueCard(
     )
     val shape = RoundedCornerShape(8.dp)
     val fr = remember { FocusRequester() }
-    if (restoreFocus) {
-        LaunchedEffect(Unit) { delay(60L); runCatching { fr.requestFocus() } }
+    // The target card usually already exists when another one is removed. Keying the
+    // effect to restoreFocus (not Unit) is what moves focus to it instead of letting
+    // Compose fall back to the hero.
+    LaunchedEffect(restoreFocus) {
+        if (restoreFocus) {
+            delay(60L)
+            runCatching { fr.requestFocus() }
+        }
     }
     val rowMemory = LocalRowFocusMemory.current
     if (rowMemory != null) {
