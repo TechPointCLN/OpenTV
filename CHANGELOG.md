@@ -1,5 +1,36 @@
 # Cambios
 
+## 3.0.6 — Navegación TV estable, subtítulos de torrents y panel único en PC (2026-12-10)
+
+### Android TV / Fire TV
+- **Subtítulos de torrents:** se elimina el bucle que alternaba entre las dos pistas incrustadas y reiniciaba el track selector de ExoPlayer. Ya no parpadean ni provocan cortes de buffering; probado con un 1080p Dual-Lat de 2.59 GB y 113 seeders.
+- **Navegación D-pad:** las filas horizontales solo se desplazan cuando el póster enfocado va a salir de la zona visible; la página vertical solo se mueve si la fila no está completa en pantalla. Se acabaron los saltos de 2–3 pósters y de filas enteras.
+- **Audio:** se mantiene la elección automática de español/latino y el respaldo en inglés.
+- **Fuentes:** se conserva la prioridad de Xuper, FuentesTV como respaldo y Torrentio para torrents.
+
+### Windows PC
+- **Panel único de Ajustes:** un solo engranaje reemplaza los botones separados del reproductor. Incluye velocidad, repetir video, temporizador de apagado, repetición A-B, aspecto, filtros de imagen, audio, subtítulos, modo noche, episodios, fuentes, PiP y pantalla completa.
+- **Diseño neutro:** el panel usa blanco, negro y grises de la app; no usa el color de acento ni rojo.
+- **Subtítulos incrustados más rápidos:** en archivos locales y torrents el análisis de pistas arranca de inmediato, sin esperar al primer frame. En fuentes remotas se mantiene la espera para no competir por la única conexión.
+- **Subtítulos desde el panel:** selección, traducción, archivo local, estilos, tamaño y ajuste de delay sin salir del reproductor.
+- **Título de ventana:** iconos de maximizar/minimizar actualizados.
+
+### Web
+- Botón **Descargar Windows** en blanco, igual que el de APK.
+- Enlace visible al **repositorio** desde la sección de descargas.
+- Aviso de copyright y licencia **source-available** (no open source).
+
+## 3.0.5 — Subtítulos TSDB, prioridad incrustada y audio latino (2026-12-10)
+
+- **Subtítulos incrustados y archivos locales con prioridad absoluta** sobre cualquier subtítulo online.
+- **The Subtitle Database (TSDB)** como fuente nueva, gratuita y sin clave de API.
+- **Máximo 3 subtítulos por idioma** (latino, español e inglés), con mejor coincidencia por release, FPS real y duración.
+- **Subtítulos propios de Xuper** (`Español (Xuper)` / `Inglés (Xuper)`) con prioridad y autoselección.
+- **Audio latino/español automático** cuando el archivo trae `es-419`, `es-MX`, `spa` o `lat`; inglés como respaldo.
+- **Rendimiento:** ranking de fuentes en segundo plano, caché de pósters liberada al reproducir y buffer reducido para equipos de 1 GB.
+- **Fuentes:** caché de código refrescada una vez por versión; botón **Actualizar** disponible.
+- **Interfaz:** Buscar y Mi lista solo con icono; aviso **«Revisa tus fuentes»** al actualizar; auto-sincronización de subtítulos retirada (quedan los controles manuales de delay).
+
 ## 2.1.2 — Fuentes Stremio en PC sin bloqueo CORS, Historial primero y pulido TV (2026-11-30)
 
 - **PC:** respaldo automático por el núcleo Rust (`pluginFetch`) cuando una fuente compatible con Stremio (como DeepFlix) falla por CORS en el WebView, igualando el comportamiento de Fire TV y Android.

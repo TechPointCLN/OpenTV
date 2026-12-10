@@ -1,4 +1,4 @@
-# Plataformas y arquitectura de OpenTV v2
+# Plataformas y arquitectura de OpenTV v3.0.6
 
 ## 1. Núcleo unificado en Rust (`core/`)
 
@@ -36,3 +36,20 @@ Todo el backend vive una sola vez en `core/crates/opentv-core`:
   3. Una fuente directa gana a los torrents del mismo idioma o peor. Las CAM nunca suben.
 - **Espera:** se elige en cuanto llega una fuente directa en el primer idioma preferido. Si no, se espera unos 10 s en PC (22 s en TV de 1 GB) después de los primeros resultados, o hasta 70 s si no llegó nada.
 - **Reproducción y respaldo:** la carga ocurre dentro del reproductor. Antes de usar una fuente directa se pide un rango de 2 bytes: si el servidor responde 401/403/404/410/429/5xx, se salta. El siguiente intento prefiere otro servidor, con hasta 8 directas y luego el mejor torrent.
+
+## 5. Cambios de la versión 3.0.6
+
+### Subtítulos incrustados en TV
+- `PlayerScreen.kt` marca el auto-seleccionado como completado (`autoTextDone`) una sola vez por episodio/fuente. Antes la lista de pistas cambiaba al seleccionar una, la otra seguía sin seleccionar y el efecto volvía a entrar, alternando entre las dos pistas.
+- Ese bucle no solo hacía parpadear los subtítulos: reiniciaba el track selector de Media3 y provocaba estados de buffering repetidos en torrents 1080p. Ahora el video conserva el buffer y la reproducción avanza normal.
+- La selección manual del espectador sigue teniendo prioridad y desactiva el auto-seleccionado.
+
+### Navegación D-pad en TV
+- Las filas usan `RowScrollSpec` con una zona cómoda (28 dp a la izquierda, 72 dp a la derecha) en vez de centrar cada póster.
+- La página vertical solo se desplaza cuando la fila enfocada no está completamente visible. Si ya se ve, no se lanza una animación de scroll.
+- Esto evita que el foco salte 2–3 pósters o filas completas al pulsar rápido.
+
+### Reproductor de PC
+- Nuevo `PlayerSettingsPanel.tsx`: un único engranaje abre un panel con navegación interna para reproducción, video, audio/subtítulos y herramientas. Usa blanco/negro/grises, sin acento rojo.
+- Incluye velocidad, repetir video, temporizador de apagado, A-B, aspecto, filtros de imagen, pista de audio, subtítulos (incluida traducción y archivo local), estilo/tamaño/delay, modo noche, episodios, fuentes, PiP y pantalla completa.
+- El análisis de subtítulos incrustados arranca de inmediato para archivos locales y el puente de torrents (`127.0.0.1`); en fuentes remotas se mantiene la espera al primer frame para no competir por una conexión única.

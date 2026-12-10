@@ -2,14 +2,24 @@
 
 Reproductor de streaming multiplataforma **sin contenido propio**. Las películas, series y anime vienen de **plugins compatibles con Stremio** y de **plugins comunitarios JS** (`kino-plugin.json`) que corren aislados. La TV en vivo viene de **listas M3U** con guía EPG.
 
-> Esta es la **v2** (Tauri + Kotlin nativo + núcleo Rust). La v1 queda en la rama [`legacy`](../../tree/legacy) y en la etiqueta `v1-legacy`.
+> Esta es la **v3.0.6** (Tauri + Kotlin nativo + núcleo Rust). La v1 queda en la rama [`legacy`](../../tree/legacy) y en la etiqueta `v1-legacy`.
 
 | PC (Windows) | Android TV / Fire TV |
 |---|---|
 | ![Inicio en PC](docs/screenshots/v2/pc-inicio.jpg) | ![Inicio en TV](docs/screenshots/v2/tv-inicio.jpg) |
-| ![TV en vivo en PC](docs/screenshots/v2/pc-tv-en-vivo.jpg) | ![Ficha en TV](docs/screenshots/v2/tv-ficha.jpg) |
+| ![Ficha en TV](docs/screenshots/v2/tv-ficha.jpg) | ![Fuentes en TV](docs/screenshots/v2/tv-fuentes.jpg) |
+| ![Audio y subtítulos en TV](docs/screenshots/v2/tv-reproductor-audio-subtitulos.jpg) | ![TV en vivo en PC](docs/screenshots/v2/pc-tv-en-vivo.jpg) |
 
 Más capturas en [`docs/screenshots/v2/`](docs/screenshots/v2/).
+
+## Novedades 3.0.6
+
+- **Android TV / Fire TV:** corregido el bucle que alternaba entre dos subtítulos incrustados en torrents. Ya no parpadea ni provoca cortes de buffering; el 1080p se reproduce estable.
+- **Android TV / Fire TV:** navegación D-pad más predecible. Las filas solo se desplazan cuando hace falta y el foco ya no salta 2–3 pósters ni filas enteras.
+- **PC:** nuevo **panel único de Ajustes** con un solo botón de engranaje, en blanco y negro. Reúne velocidad, repetir, temporizador, A-B, aspecto, filtro de imagen, audio, subtítulos, modo noche, episodios, fuentes, PiP y pantalla completa.
+- **PC:** los subtítulos incrustados de archivos locales y torrents se detectan al instante, sin esperar al primer frame del video.
+- **PC:** los subtítulos se pueden cambiar, traducir y ajustar desde el mismo panel, con vista previa y estilos.
+- **Web:** botón de Windows blanco y enlace al repositorio desde la página oficial.
 
 ## Qué hace
 
@@ -22,7 +32,7 @@ Más capturas en [`docs/screenshots/v2/`](docs/screenshots/v2/).
 - **TV en vivo** con listas M3U (Pluto TV y otras), guía "Ahora · Después" y programación de 12 h.
 - **Perfiles** con avatares, perfil Kids (solo género Family) y bloqueo con PIN parental.
 - **Seguir viendo, Mi lista, Favoritos e Historial**, más copia de seguridad local.
-- **Interfaz para el control remoto** en Android TV y Fire TV: foco centrado en las filas, regreso al menú activo y letras grandes.
+- **Interfaz para el control remoto** en Android TV y Fire TV: foco estable, desplazamiento por filas sin saltos, regreso al menú activo y letras grandes.
 
 ## Arquitectura
 
