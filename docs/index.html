@@ -153,6 +153,9 @@
     .link { background: none; border: 0; border-bottom: 1px solid rgba(255,255,255,.4); padding: 4px 0; font-size: 14px; font-weight: 600; cursor: pointer; }
     .link:hover { border-bottom-color: #fff; }
     .row .r { display: flex; align-items: center; gap: 18px; flex-shrink: 0; }
+    .repo { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 18px; padding: 18px 0; border-bottom: 1px solid var(--line); color: var(--muted); font-size: 13.5px; }
+    .repo a { color: #fff; font-weight: 600; border-bottom: 1px solid rgba(255,255,255,.45); padding-bottom: 2px; transition: border-color .2s; }
+    .repo a:hover { border-bottom-color: #fff; }
 
     footer { padding: 28px 0 max(36px, env(safe-area-inset-bottom)); border-top: 1px solid var(--line); font-size: 13px; color: var(--faint); }
     .fi { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 20px; }
@@ -264,7 +267,11 @@
           </div>
           <div class="row rv">
             <div><h3>Windows</h3><p id="exe-m">Instalador para Windows 10 y 11 (64 bits).</p></div>
-            <div class="r"><a id="b-exe" class="btn btn-o" href="https://github.com/TechPointCLN/OpenTV/releases/latest">Descargar Windows</a></div>
+            <div class="r"><a id="b-exe" class="btn btn-w" href="https://github.com/TechPointCLN/OpenTV/releases/latest">Descargar Windows</a></div>
+          </div>
+          <div class="repo rv">
+            <span>Código fuente disponible en GitHub</span>
+            <a href="https://github.com/TechPointCLN/OpenTV" target="_blank" rel="noopener">Ver repositorio <span aria-hidden="true">↗</span></a>
           </div>
         </div>
       </div>
@@ -272,7 +279,7 @@
   </main>
 
   <footer>
-    <div class="wrap fi"><span>OpenTV · TECHPOINT Software™</span><span>Android · Android TV · Fire TV · Windows</span></div>
+    <div class="wrap fi"><span>© 2026 OpenTV · TECHPOINT Software™. Todos los derechos reservados.</span><span>Android · Android TV · Fire TV · Windows</span></div>
   </footer>
 
   <script>

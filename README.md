@@ -76,4 +76,11 @@ Para probar la app de TV usa un **emulador de Android TV** (AVD de 1080p con poc
 
 ## Licencia
 
+OpenTV se publica como **source-available**, no como open source: el código puede
+verse y revisarse, pero **no** se puede copiar, modificar, reutilizar, distribuir
+ni vender sin permiso previo y por escrito de TECHPOINT Software™. Todos los
+derechos están reservados.
+
 Ver [LICENSE](LICENSE) y [licenses/](licenses/).
+
+Repositorio: https://github.com/TechPointCLN/OpenTV
