@@ -67,6 +67,8 @@ data class PersistedAppState(
     val requiredLatestVersion: String = "",
     val requiredLatestNotes: String = "",
     val sourcesResetV303: Boolean = false,
+    /** First-run optimization wizard; resetting it from Ayuda opens it again. */
+    val optimizationDone: Boolean = false,
 )
 
 /**
@@ -398,6 +400,18 @@ class AppStore(context: Context) {
     fun updateSourcePrefs(block: (SourcePrefs) -> SourcePrefs) = mutate { it.copy(sourcePrefs = block(it.sourcePrefs)) }
 
     fun updateAppearance(block: (AppearancePrefs) -> AppearancePrefs) = mutate { it.copy(appearance = block(it.appearance)) }
+
+    /** First-run / owner reset: only Xuper, FuentesTV, AnimesTV and Torrentio survive. */
+    fun applyRecommendedSources() = mutate { s ->
+        val recommended = setOf("xuper", "fuentestv", "animestv", "torrentio")
+        fun keep(p: InstalledPlugin): Boolean {
+            val haystack = "${p.id} ${p.name} ${p.url} ${p.rawRepoBase}".lowercase()
+            return p.builtin || recommended.any { haystack.contains(it) }
+        }
+        s.copy(plugins = s.plugins.filter(::keep))
+    }
+
+    fun markOptimizationDone() = mutate { it.copy(optimizationDone = true) }
 
     fun updatePlayback(block: (PlaybackPrefs) -> PlaybackPrefs) = mutate { it.copy(playback = block(it.playback)) }
 

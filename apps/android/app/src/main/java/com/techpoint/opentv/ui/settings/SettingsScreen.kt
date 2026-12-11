@@ -193,6 +193,7 @@ fun SettingsScreen(
     onOpenProfilePicker: (() -> Unit)? = null,
     onPlayLocalVideo: (uri: String, title: String) -> Unit = { _, _ -> },
     onClearCache: (() -> Unit)? = null,
+    onOptimizeApp: () -> Unit = {},
     onRemoveFromMyList: (MediaItem) -> Unit = {},
     onRemoveFavorite: (MediaItem) -> Unit = {},
 ) {
@@ -382,6 +383,7 @@ fun SettingsScreen(
                 onUpdateSourcePrefs = onUpdateSourcePrefs,
                 onOpenSection = ::openFromPanel,
                 onClearCache = onClearCache,
+                onOptimizeApp = onOptimizeApp,
             )
         }
     }
@@ -552,6 +554,7 @@ private fun SettingsDetailPanel(
     onUpdateSourcePrefs: ((SourcePrefs) -> SourcePrefs) -> Unit = {},
     onOpenSection: (String) -> Unit = {},
     onClearCache: (() -> Unit)? = null,
+    onOptimizeApp: () -> Unit = {},
 ) {
     val ui = LocalOpenTvUi.current
     val gap = Arrangement.spacedBy(20.dp)
@@ -831,8 +834,8 @@ private fun SettingsDetailPanel(
                             ) {
                                 SetSeg(
                                     options = listOf("Apagado", "Encendido"),
-                                    selected = if (appState.appearance.liteMode) 1 else 0,
-                                    onSelect = { i -> onUpdateAppearance { it.copy(liteMode = i == 1) } },
+                                    selected = if (com.techpoint.opentv.ui.theme.LocalOpenTvUi.current.liteMode) 1 else 0,
+                                    onSelect = { i -> onUpdateAppearance { it.copy(liteMode = i == 1, liteModeExplicit = true) } },
                                 )
                             }
                         }
@@ -1133,6 +1136,15 @@ private fun SettingsDetailPanel(
                             }
                         }
                         if (onClearCache != null) {
+                            SetRow(name = "Optimizar aplicación") {
+                                SetButton(
+                                    "Reparar",
+                                    onOptimizeApp,
+                                    primary = true,
+                                    height = 36.dp,
+                                    fontSize = 12.5f,
+                                )
+                            }
                             SetRow(name = "Caché") {
                                 SetButton(
                                     "Borrar caché",

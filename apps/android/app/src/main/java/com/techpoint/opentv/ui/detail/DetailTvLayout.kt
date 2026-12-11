@@ -112,8 +112,8 @@ private val TvThumbShape = RoundedCornerShape(10.dp)
 private val TvSidePad = 60.dp
 
 /** TMDB serves w1280 in the catalog; the TV backdrop uses the 1920 rendition. */
-internal fun hdBackdropUrl(url: String): String =
-    url.replace(Regex("^(https://image\\.tmdb\\.org/t/p/)w\\d+/", RegexOption.IGNORE_CASE), "$1w1920/")
+internal fun hdBackdropUrl(url: String, width: Int = 1920): String =
+    url.replace(Regex("^(https://image\\.tmdb\\.org/t/p/)w\\d+/", RegexOption.IGNORE_CASE), "$1w$width/")
 
 /**
  * OpenTV v1 TV-mode detail ("ficha"): a static screen with the title art on the
@@ -147,6 +147,7 @@ internal fun DetailTvContent(
     onOpenPlugins: () -> Unit,
     onOpenRelated: (MediaItem) -> Unit,
 ) {
+    val ui = LocalOpenTvUi.current
     val item = detail.item
     val isSeries = detail.seasons.isNotEmpty()
     val related = remember(detail.related) { detail.related.distinctBy { it.id } }
@@ -193,22 +194,7 @@ internal fun DetailTvContent(
             .fillMaxSize()
             .background(TvBg),
     ) {
-        if (LocalOpenTvUi.current.liteMode) {
-            // Lite mode: the poster (same small file as the home cards) instead of the backdrop.
-            val posterShape = RoundedCornerShape(12.dp)
-            OpenTvImage(
-                url = item.poster.ifBlank { item.backdrop },
-                contentDescription = null,
-                targetWidthPx = 280,
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(top = 28.dp, end = TvSidePad)
-                    .width(134.dp)
-                    .aspectRatio(2f / 3f)
-                    .clip(posterShape)
-                    .border(1.dp, OpenTvColors.fg(0.102f), posterShape),
-            )
-        } else Box(
+        Box(
             // Title art, top-right, square corners, blended into the canvas.
             modifier = Modifier
                 .align(Alignment.TopEnd)
@@ -216,9 +202,9 @@ internal fun DetailTvContent(
                 .height(354.5.dp),
         ) {
             OpenTvImage(
-                url = hdBackdropUrl(item.backdrop.ifBlank { item.poster }),
+                url = hdBackdropUrl(item.backdrop.ifBlank { item.poster }, if (ui.isLowSpec) 1280 else 1920),
                 contentDescription = null,
-                targetWidthPx = 1920,
+                targetWidthPx = if (ui.isLowSpec) 1280 else 1920,
                 modifier = Modifier.fillMaxSize(),
             )
             val detailBg = TvBg
@@ -870,13 +856,13 @@ private fun TvPlayButton(
     val ui = LocalOpenTvUi.current
     val playInteraction = remember { MutableInteractionSource() }
     val playFocused by playInteraction.collectIsFocusedAsState()
-    val shape = RoundedCornerShape(10.dp)
+    val shape = RoundedCornerShape(percent = 50)
     val playBg = ui.accent.color
     val playFg = ui.accent.onAccent
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = playModifier
-            .tvDetailFocusRing(playFocused, 10.dp, OpenTvColors.FocusRing)
+            .tvDetailFocusRing(playFocused, 21.dp, OpenTvColors.FocusRing)
             .height(42.dp)
             .clip(shape)
             .background(playBg)
@@ -918,7 +904,7 @@ private fun TvGlassButton(
 ) {
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
-    val shape = if (label == null) CircleShape else RoundedCornerShape(10.dp)
+    val shape = if (label == null) CircleShape else RoundedCornerShape(percent = 50)
     val bg = when {
         active -> OpenTvColors.fg(0.28f)
         OpenTvColors.isLight -> OpenTvColors.fg(0.10f)
@@ -1209,10 +1195,6 @@ private fun TvEpisodeCard(
     modifier: Modifier = Modifier,
 ) {
     val ui = LocalOpenTvUi.current
-    if (ui.liteMode) {
-        TvLiteEpisodeCard(episode, progress, onPlay, onPickSource, modifier)
-        return
-    }
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
     val cardShape = RoundedCornerShape(12.dp)

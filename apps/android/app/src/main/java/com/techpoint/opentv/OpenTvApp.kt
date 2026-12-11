@@ -70,6 +70,14 @@ class OpenTvApp : Application(), SingletonImageLoader.Factory {
             (getSystemService(ACTIVITY_SERVICE) as? ActivityManager)?.isLowRamDevice == true || isTv
         }.getOrDefault(true)
 
+        // Every new APK starts with an empty app cache. Profiles, progress, lists and
+        // settings live in filesDir, so this never touches user data.
+        val buildCache = getSharedPreferences("opentv_build_cache", MODE_PRIVATE)
+        if (buildCache.getInt("version", 0) != BuildConfig.VERSION_CODE) {
+            cacheDir.listFiles()?.forEach { runCatching { it.deleteRecursively() } }
+            buildCache.edit().putInt("version", BuildConfig.VERSION_CODE).apply()
+        }
+
         store = AppStore(this)
         stremio = StremioClient()
         catalogs = CatalogRepository(stremio, cacheDir)

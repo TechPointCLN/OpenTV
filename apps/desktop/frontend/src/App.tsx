@@ -1,5 +1,5 @@
 import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { setLiteMode } from './services/liteMode';
+import { isLowEndPc, setLiteMode } from './services/liteMode';
 import { nextEpisodeAfter } from './services/episodeFlow';
 import { scheduleJsPluginWarmup } from './services/jsPluginWarmup';
 import type {
@@ -18,11 +18,12 @@ import { desktopApi, getAppVersion } from './services/tauri';
 import { isMandatoryUpdate } from './services/version';
 import { routeGlobalToast } from './services/playerNotice';
 import { resolveAccent, zoomFor } from './services/theme';
-import { loadSeasonEpisodes } from './services/stremio';
+import { XUPER_URL } from './services/catalogs';
+import { loadSeasonEpisodes, inspectPlugin } from './services/stremio';
 import { mergeSeasonEpisodes } from './services/tmdbDetail';
 import { useAppStore } from './store/useAppStore';
 import { ForceUpdateGate } from './components/ForceUpdateGate';
-import { SourcesNoticeModal } from './components/SourcesNoticeModal';
+import { OptimizationModal } from './components/OptimizationModal';
 import { TitleBar } from './components/TitleBar';
 import { TopNavBar } from './components/TopNavBar';
 import { TooltipLayer } from './components/TooltipLayer';
@@ -110,7 +111,14 @@ export const App: React.FC = () => {
     () => data.plugins.some((p) => !p.disabled && (p.hasStream || p.kind === 'kino-js')),
     [data.plugins],
   );
-  setLiteMode(data.appearance.liteMode);
+  const autoLite =
+    data.appearance.liteModeExplicit !== true && !data.appearance.liteMode && isLowEndPc();
+  useEffect(() => {
+    if (autoLite) {
+      useAppStore.getState().updateAppearance((c) => ({ ...c, liteMode: true }));
+    }
+  }, [autoLite]);
+  setLiteMode(data.appearance.liteMode || autoLite);
   // Pre-load enabled JS plugin sandboxes at idle so the first search skips their cold start.
   useEffect(() => scheduleJsPluginWarmup(data.plugins), [data.plugins]);
 
@@ -157,25 +165,7 @@ export const App: React.FC = () => {
   const [playerSession, setPlayerSession] = useState<PlayerSession | null>(null);
   const [settingsSection, setSettingsSection] = useState<SettingsSectionId>('account');
   const [manageProfilesInitial, setManageProfilesInitial] = useState(false);
-  const [sourcesNoticeOpen, setSourcesNoticeOpen] = useState(false);
-  const sourcesNoticeCheckedRef = useRef(false);
-
-  // One-time per app version, and only for installs that already had sources:
-  // explains how to restore a reset list without bothering brand-new users.
-  useEffect(() => {
-    if (sourcesNoticeCheckedRef.current) return;
-    sourcesNoticeCheckedRef.current = true;
-    try {
-      const key = 'opentv_sources_notice_version';
-      const hadActivity =
-        data.plugins.length > 0 || bucket.watchProgress.length > 0 || bucket.myList.length > 0;
-      if (hadActivity && localStorage.getItem(key) !== getAppVersion()) {
-        setSourcesNoticeOpen(true);
-      }
-    } catch {
-      /* localStorage unavailable */
-    }
-  }, [data.plugins.length]);
+  const [optimizationOpen, setOptimizationOpen] = useState(false);
 
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [isPinned, setIsPinned] = useState(false);
@@ -517,22 +507,41 @@ export const App: React.FC = () => {
     go('settings');
   }, [go]);
 
-  const dismissSourcesNotice = useCallback(() => {
+  const handleRemoveContinue = useCallback((id: string) => useAppStore.getState().removeWatchProgress(id), []);
+
+  useEffect(() => {
     try {
-      localStorage.setItem('opentv_sources_notice_version', getAppVersion());
+      if (!localStorage.getItem('opentv_optimized_4_0')) setOptimizationOpen(true);
+    } catch {
+      setOptimizationOpen(true);
+    }
+  }, []);
+
+  const acceptOptimization = useCallback(() => {
+    const low = isLowEndPc();
+    const st = useAppStore.getState();
+    st.updateAppearance((c) => ({ ...c, liteMode: low, liteModeExplicit: true }));
+    const keep = new Set(['xuper', 'fuentestv', 'animestv', 'torrentio']);
+    for (const p of st.plugins) {
+      if (p.builtin) continue;
+      const haystack = `${p.id || ''} ${p.name || ''} ${p.url || ''}`.toLowerCase();
+      if (![...keep].some((k) => haystack.includes(k))) st.removePlugin(p.url);
+    }
+    try {
+      localStorage.setItem('opentv_optimized_4_0', '1');
     } catch {
       /* ignore */
     }
-    setSourcesNoticeOpen(false);
+    if ('caches' in window) {
+      void caches.keys().then((keys) => Promise.all(keys.map((k) => caches.delete(k))));
+    }
+    void inspectPlugin(XUPER_URL)
+      .then((r) => {
+        if (r.kind === 'plugin') useAppStore.getState().upsertPlugin(r.plugin);
+      })
+      .catch(() => undefined);
+    setOptimizationOpen(false);
   }, []);
-
-  const openSourcesFromNotice = useCallback(() => {
-    dismissSourcesNotice();
-    setSettingsSection('plugins');
-    go('settings');
-  }, [dismissSourcesNotice, go]);
-
-  const handleRemoveContinue = useCallback((id: string) => useAppStore.getState().removeWatchProgress(id), []);
   const handleToggleMyList = useCallback(
     (it: MediaItem) => {
       const added = useAppStore.getState().toggleMyList(it);
@@ -822,6 +831,7 @@ export const App: React.FC = () => {
               onExportJson={store.exportStateJson}
               onImportJson={store.importStateJson}
               onToast={showToast}
+              onOptimizeApp={() => setOptimizationOpen(true)}
             />
           )}
 
@@ -846,11 +856,8 @@ export const App: React.FC = () => {
           )}
           </Suspense>
 
-          {sourcesNoticeOpen && !updateLocked && (
-            <SourcesNoticeModal
-              onClose={dismissSourcesNotice}
-              onOpenSources={openSourcesFromNotice}
-            />
+          {optimizationOpen && (
+            <OptimizationModal lowSpec={isLowEndPc()} onAccept={acceptOptimization} />
           )}
 
           {toast && !updateLocked && (

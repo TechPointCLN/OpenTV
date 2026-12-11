@@ -50,7 +50,10 @@ class CatalogRepository(
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     // "v2": rows saved before the "already released" filter are never shown again.
-    private val dir = File(cacheDir, "catalog_rows_v2").apply {
+    // Every APK starts with a fresh catalog directory: stale Kitsu/old-TMDB ids from a
+    // previous build must never be reopened as a different title after an update.
+    private val dir = File(cacheDir, "catalog_rows_v${com.techpoint.opentv.BuildConfig.VERSION_CODE}").apply {
+        File(cacheDir, "catalog_rows_v2").deleteRecursively()
         File(cacheDir, "catalog_rows").deleteRecursively()
         mkdirs()
     }

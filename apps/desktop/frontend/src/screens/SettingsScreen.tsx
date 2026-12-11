@@ -92,6 +92,7 @@ interface SettingsScreenProps {
   onExportJson: () => string;
   onImportJson: (raw: string) => boolean;
   onToast: (msg: string) => void;
+  onOptimizeApp: () => void;
 }
 
 const SECTIONS: Array<{ id: SettingsSectionId; label: string; icon: React.ReactNode }> = [
@@ -152,6 +153,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   onExportJson,
   onImportJson,
   onToast,
+  onOptimizeApp,
 }) => {
   const [section, setSection] = useState<SettingsSectionId>(initialSection);
   const [hubTab, setHubTab] = useState<'look' | 'play'>('look');
@@ -865,12 +867,12 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                   <SettingGroup title="Rendimiento">
                     <SettingRow
                       label="Modo ligero"
-                      hint="Para equipos modestos o internet lento: pósters más ligeros, fichas con póster en vez de imagen de fondo, episodios sin miniatura, sin animaciones ni desenfoques, sin precarga de menús y calidad HD."
+                      hint="Misma interfaz, imágenes y elementos que el modo normal. Optimiza animaciones, precarga, memoria y decodificación de imágenes para equipos modestos o internet lento."
                     >
                       <Segmented
                         options={['Apagado', 'Encendido']}
                         value={appearance.liteMode ? 1 : 0}
-                        onChange={(i) => onUpdateAppearance((c) => ({ ...c, liteMode: i === 1 }))}
+                        onChange={(i) => onUpdateAppearance((c) => ({ ...c, liteMode: i === 1, liteModeExplicit: true }))}
                       />
                     </SettingRow>
                   </SettingGroup>
@@ -1298,6 +1300,15 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
               <h1 className="font-display text-[36px] font-semibold tracking-[-0.02em] text-fg">Ayuda</h1>
 
               <SettingGroup title="Herramientas">
+                <SettingRow label="Optimizar aplicación" hint="Deja las fuentes recomendadas y limpia la caché sin borrar perfiles, listas ni historial.">
+                  <button
+                    type="button"
+                    onClick={onOptimizeApp}
+                    className="inline-flex h-10 items-center gap-2 rounded-full bg-white px-5 text-[14.5px] font-bold text-black transition hover:brightness-90 cursor-pointer"
+                  >
+                    Reparar
+                  </button>
+                </SettingRow>
                 <SettingRow label="Diagnóstico">
                   <button
                     type="button"

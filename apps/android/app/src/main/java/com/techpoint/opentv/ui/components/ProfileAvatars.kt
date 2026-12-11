@@ -32,8 +32,7 @@ import com.techpoint.opentv.core.model.UserProfile
  */
 data class AvatarDef(val a: Color, val b: Color, val face: String)
 
-val PROFILE_AVATARS: List<AvatarDef> = listOf(
-    AvatarDef(Color(0xFF3A7BFF), Color(0xFF8A4DFF), "smile"),
+val PROFILE_AVATARS: List<AvatarDef> = listOf(    AvatarDef(Color(0xFF3A7BFF), Color(0xFF8A4DFF), "smile"),
     AvatarDef(Color(0xFFFF5F6D), Color(0xFFFFC371), "cat"),
     AvatarDef(Color(0xFF11998E), Color(0xFF38EF7D), "robot"),
     AvatarDef(Color(0xFFF7B733), Color(0xFFFC4A1A), "star"),

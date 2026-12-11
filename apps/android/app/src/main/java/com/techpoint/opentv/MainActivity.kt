@@ -85,6 +85,7 @@ import com.techpoint.opentv.service.DownloadsForegroundService
 import com.techpoint.opentv.service.RustServiceBridge
 import com.techpoint.opentv.ui.components.OpenTvChip
 import com.techpoint.opentv.ui.components.OpenTvGlassButton
+import com.techpoint.opentv.ui.components.OptimizationDialog
 import com.techpoint.opentv.ui.components.OpenTvPrimaryButton
 import com.techpoint.opentv.ui.detail.DetailScreen
 import com.techpoint.opentv.ui.home.HomeCatalogContent
@@ -93,7 +94,6 @@ import com.techpoint.opentv.ui.profiles.ProfilePickerScreen
 import com.techpoint.opentv.ui.home.TvHomeCatalog
 import com.techpoint.opentv.ui.components.BootSplash
 import com.techpoint.opentv.ui.components.ForceUpdateOverlay
-import com.techpoint.opentv.ui.components.SourcesNoticeDialog
 import com.techpoint.opentv.ui.nav.TvTopBar
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.focus.FocusRequester
@@ -212,10 +212,15 @@ class MainActivity : ComponentActivity() {
         setContent {
             val persisted by app.store.state.collectAsState()
             val uiConfig = remember(app.isTv, app.isLowSpec, persisted.appearance) {
+                val light = if (persisted.appearance.liteModeExplicit) {
+                    persisted.appearance.liteMode
+                } else {
+                    app.isLowSpec
+                }
                 OpenTvUiConfig(
                     isTv = app.isTv,
-                    isLowSpec = app.isLowSpec || persisted.appearance.liteMode,
-                    liteMode = persisted.appearance.liteMode,
+                    isLowSpec = light,
+                    liteMode = light,
                     accent = OpenTvAccents.byId(persisted.appearance.accentId, persisted.appearance.theme == "light"),
                     textLarge = persisted.appearance.textLarge,
                     tvMarginIndex = persisted.appearance.tvMarginIndex,
@@ -373,12 +378,7 @@ private fun OpenTvRootScreen(
     var liveFullscreen by remember { mutableStateOf(false) }
     var toastMsg by remember { mutableStateOf<String?>(null) }
     var pendingPinProfile by remember { mutableStateOf<UserProfile?>(null) }
-    var sourcesNoticeVisible by remember { mutableStateOf(false) }
-    var sourcesNoticeChecked by remember { mutableStateOf(false) }
-    val noticeContext = androidx.compose.ui.platform.LocalContext.current
-    val noticePrefs = remember(noticeContext) {
-        noticeContext.getSharedPreferences("opentv_onboarding", android.content.Context.MODE_PRIVATE)
-    }
+    var showOptimization by remember { mutableStateOf(false) }
 
     // TV Home state: saveable per section (scroll restore after Detail), focus memory and rail focus.
     val homeSaveable = rememberSaveableStateHolder()
@@ -404,18 +404,27 @@ private fun OpenTvRootScreen(
         bootVisible = false
     }
 
-    // One-time post-update notice, after the splash and only on Home. Existing installs
-    // with sources see it once per version; a brand-new empty install is not interrupted.
-    LaunchedEffect(bootVisible, currentRoute, persisted.plugins.size) {
-        if (bootVisible || sourcesNoticeChecked || currentRoute != AppRoute.Home) return@LaunchedEffect
-        sourcesNoticeChecked = true
-        if (
-            (persisted.plugins.isNotEmpty() ||
-                persisted.profileData.values.any { it.watchProgress.isNotEmpty() || it.myList.isNotEmpty() }) &&
-            noticePrefs.getString("sources_notice_version_v3", null) != BuildConfig.VERSION_NAME
-        ) {
-            sourcesNoticeVisible = true
+    LaunchedEffect(persisted.optimizationDone, bootVisible) {
+        if (!bootVisible && !persisted.optimizationDone) showOptimization = true
+    }
+
+    fun applyOptimization() {
+        val light = app.isLowSpec
+        app.store.updateAppearance { it.copy(liteMode = light, liteModeExplicit = true) }
+        app.store.applyRecommendedSources()
+        app.store.markOptimizationDone()
+        runCatching { app.jsPlugins.clearAllCachedCode() }
+        // Xuper TV is part of the catalog; install it on first run instead of only
+        // preserving it when it was already present.
+        scope.launch {
+            app.stremio.inspectPlugin(com.techpoint.opentv.core.addons.PluginCatalogs.XUPER_URL)
+                .onSuccess { r ->
+                    if (r is com.techpoint.opentv.core.addons.PluginInspectResult.Plugin) {
+                        app.store.upsertPlugin(r.plugin)
+                    }
+                }
         }
+        showOptimization = false
     }
 
     fun switchTab(tab: HomeTab) {
@@ -554,15 +563,17 @@ private fun OpenTvRootScreen(
 
     /** "Seguir viendo": opens the title's Detail (the Detail button reads "Reanudar"). */
     fun openResumeDetail(entry: WatchProgress) {
+        val isAnime = entry.type == "anime" || entry.itemId.startsWith("kitsu:", ignoreCase = true) ||
+            entry.itemId.startsWith("kitsu_", ignoreCase = true)
         push(
             AppRoute.Detail(
                 item = MediaItem(
                     id = entry.itemId,
-                    type = entry.type,
+                    type = if (isAnime) "anime" else entry.type,
                     title = entry.title,
                     poster = entry.poster,
                     backdrop = entry.backdrop,
-                    isAnime = entry.type == "anime",
+                    isAnime = isAnime,
                 ),
                 fromContinue = true,
             ),
@@ -1003,6 +1014,7 @@ private fun OpenTvRootScreen(
                         )
                     },
                     onExportBackup = onExportBackup,
+                    onOptimizeApp = { showOptimization = true },
                     onImportBackup = onImportBackup,
                     onClearHistory = { app.store.clearHistory() },
                     onRemoveProgress = { id -> app.store.removeWatchProgress(id) },
@@ -1083,6 +1095,16 @@ private fun OpenTvRootScreen(
 
       }
 
+        if (showOptimization) {
+            OptimizationDialog(
+                lowSpec = app.isLowSpec,
+                onAccept = { applyOptimization() },
+                onDismiss = if (persisted.optimizationDone) {
+                    { showOptimization = false }
+                } else null,
+            )
+        }
+
         if (exitConfirm) {
             val activity = androidx.compose.ui.platform.LocalContext.current as? android.app.Activity
             ExitConfirmDialog(
@@ -1137,19 +1159,6 @@ private fun OpenTvRootScreen(
             BootSplash()
         }
 
-        if (sourcesNoticeVisible && !bootVisible) {
-            SourcesNoticeDialog(
-                onDismiss = {
-                    noticePrefs.edit().putString("sources_notice_version_v3", BuildConfig.VERSION_NAME).apply()
-                    sourcesNoticeVisible = false
-                },
-                onOpenSources = {
-                    noticePrefs.edit().putString("sources_notice_version_v3", BuildConfig.VERSION_NAME).apply()
-                    sourcesNoticeVisible = false
-                    push(AppRoute.Settings("sources"))
-                },
-            )
-        }
 
         // OpenTV floating toast banner
         AnimatedVisibility(

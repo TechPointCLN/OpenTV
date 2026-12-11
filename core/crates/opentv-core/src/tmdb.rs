@@ -28,6 +28,10 @@ const DETAIL_CAST_MAX: usize = 8;
 const LIST_CACHE_MAX: usize = 300;
 /// TMDB discover filter shared by every Anime row (Japanese animation only).
 const ANIME_DISCOVER: &str = "with_genres=16&with_original_language=ja&include_adult=false";
+/// TMDB has duplicate movie entries for some Netflix anime seasons. Fool Night's
+/// movie id 1870732 is the 12-episode series compiled as a 5-hour "film"; the real
+/// series is tv/326247. Hide the movie so Anime opens the episodic entry on PC and TV.
+const HIDDEN_TMDB_MOVIE_IDS: &[u64] = &[1870732];
 const NOT_ALLOWED: &str = "Lista no permitida";
 
 #[derive(Clone, Debug, Deserialize)]
@@ -254,6 +258,11 @@ impl TmdbClient {
             .filter_map(|r| {
                 let mt = r["media_type"].as_str()?;
                 if mt != "movie" && mt != "tv" {
+                    return None;
+                }
+                if mt == "movie"
+                    && r["id"].as_u64().is_some_and(|id| HIDDEN_TMDB_MOVIE_IDS.contains(&id))
+                {
                     return None;
                 }
                 let s = slim(r, mt);
@@ -583,6 +592,11 @@ impl TmdbClient {
             let empty = Value::Array(Vec::new());
             self.store_list(name, empty.clone()).await;
             return json!({ "items": empty });
+        }
+        if spec.kind == "movie" {
+            raw.retain(|r| {
+                !r["id"].as_u64().is_some_and(|id| HIDDEN_TMDB_MOVIE_IDS.contains(&id))
+            });
         }
 
         let candidates: Vec<Value> = raw

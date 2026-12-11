@@ -1,5 +1,30 @@
 # Cambios
 
+## 4.0.0 — Modos, primera ejecución y TV en vivo (2026-12-10)
+
+### Android TV / Fire TV / Android
+- **Modo Ligero y Modo Normal:** misma interfaz; Ligero reduce animaciones, precarga, caché y trabajo de imágenes.
+- **Ligero por defecto en TV.**
+- **Optimizando aplicación:** asistente de primer inicio que detecta el modo, instala Xuper TV y deja FuentesTV, Anime TV y Torrentio.
+- **Reparar/Optimizar** en Ayuda, sin borrar perfiles, listas, historial ni ajustes.
+- **Caché limpia en cada APK nuevo.**
+- **TV en vivo a pantalla completa:** botón visible para salir.
+- **Buscar, Mi lista y perfil** circulares y del mismo tamaño.
+- Perfiles con sus colores originales y botones principales más redondeados.
+- Xuper TV se reconoce en TV en vivo aunque su metadata antigua no tenga `hasLive`.
+
+### Windows PC
+- Modo Normal por defecto; Ligero automático en equipos de gama baja.
+- El Modo Ligero conserva hero, fondos, episodios y miniaturas.
+- Optimización de primera ejecución y Reparar/Optimizar en Ayuda.
+- Xuper TV se instala como fuente recomendada.
+- Botones Buscar/Mi lista redondos, perfiles con colores originales y botones más redondeados.
+
+### Correcciones
+- Eliminado el duplicado de TMDB de Fool Night.
+- Caché de catálogo renovada por versión.
+- Eliminado el aviso de fuentes al iniciar.
+
 ## 3.0.9 — Foco al borrar y fondos en HD (2026-12-10)
 
 ### Android TV / Fire TV

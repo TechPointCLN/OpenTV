@@ -75,6 +75,7 @@ function defaultState(): PersistedState {
       uiScale: 'normal',
       catalogLang: 'es',
       liteMode: false,
+      liteModeExplicit: false,
     },
     playback: {
       autoNextEpisode: true,

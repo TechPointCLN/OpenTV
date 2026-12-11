@@ -427,6 +427,18 @@ fun LiveTvScreen(
             LiveBufferingSpinner(player, size = 40)
 
             val ch = activeChannel
+            if (ui.isTv && ch != null) {
+                // Fullscreen keeps the chrome hidden, but the exit action must always be reachable.
+                OpenTvRoundIconButton(
+                    icon = Icons.Rounded.FullscreenExit,
+                    contentDescription = "Salir de pantalla completa",
+                    size = 44.dp,
+                    onClick = { fullscreen = false },
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(top = 24.dp, end = 30.dp),
+                )
+            }
             if (ui.isTv) {
                 // v1 TV channel banner (no on-screen buttons on TV).
                 if (ch != null && bannerVisible && !drawerOpen) {

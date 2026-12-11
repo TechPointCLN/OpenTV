@@ -270,6 +270,8 @@ export interface AppearancePrefs {
   uiScale: 'normal' | 'compact' | 'xcompact';
   catalogLang: 'es' | 'en';
   liteMode: boolean;
+  /** False until the viewer changes Lite mode by hand; lets weak PCs default to Lite once. */
+  liteModeExplicit: boolean;
 }
 
 /** Look of the subtitles: `cine` (default, shadow without box), box, outline or yellow. */

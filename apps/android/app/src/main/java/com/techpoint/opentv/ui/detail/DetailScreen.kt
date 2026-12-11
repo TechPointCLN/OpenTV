@@ -528,7 +528,7 @@ fun DetailScreen(
                                 modifier = Modifier.weight(0.52f),
                             )
                             DetailPreviewCard(
-                                url = if (ui.liteMode) "" else item.backdrop.ifBlank { item.poster },
+                                url = item.backdrop.ifBlank { item.poster },
                                 title = item.title,
                                 canPlay = hasSourcePlugins,
                                 onPlay = { triggerPlay(defaultEpisode, forcePicker = false) },
@@ -538,7 +538,7 @@ fun DetailScreen(
                     } else {
                         // Mobile portrait: rounded 16:9 backdrop card on top, info neatly below
                         DetailPreviewCard(
-                            url = if (ui.liteMode) "" else item.backdrop.ifBlank { item.poster },
+                            url = item.backdrop.ifBlank { item.poster },
                             title = item.title,
                             canPlay = hasSourcePlugins,
                             onPlay = { triggerPlay(defaultEpisode, forcePicker = false) },
@@ -965,8 +965,8 @@ private fun EpisodeRowCard(
             .clickable(interactionSource = interaction, indication = null, onClick = onPlay)
             .padding(10.dp),
     ) {
-        // Lite mode: the row is designed without the picture (label, title, synopsis).
-        if (!ui.liteMode) Box(
+        // The same episode card (thumbnail + text) is used in both performance modes.
+        Box(
             modifier = Modifier
                 .width(if (ui.isTv) 160.dp else 128.dp)
                 .aspectRatio(16f / 9f)
@@ -998,20 +998,10 @@ private fun EpisodeRowCard(
                 }
             }
         }
-        if (!ui.liteMode) Spacer(Modifier.width(12.dp))
+        Spacer(Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            if (ui.liteMode && badge.isNotEmpty()) ResumeBadge(badge)
-            if (ui.liteMode) {
-                Text(
-                    text = "EPISODIO ${episode.number}",
-                    fontSize = 10.5.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 0.6.sp,
-                    color = ui.accent.color,
-                )
-            }
             Text(
-                text = if (ui.liteMode) episode.displayTitle else "${episode.number}. ${episode.displayTitle}",
+                text = "${episode.number}. ${episode.displayTitle}",
                 style = MaterialTheme.typography.titleMedium,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,

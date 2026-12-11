@@ -232,7 +232,6 @@ const HomeScreenView: React.FC<HomeScreenProps> = ({
     <HomeHero
       heroItems={heroItems}
       resetKey={tab}
-      liteMode={liteMode}
       myListIds={myListIds}
       onScrolledChange={onScrolledChange}
       onPlayItem={onPlayItem}

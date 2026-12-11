@@ -48,12 +48,16 @@ class LiveTvRepository(
             it.type.equals("tv", ignoreCase = true) || it.type.equals("channel", ignoreCase = true)
         }
 
+    private fun isXuperLivePlugin(p: InstalledPlugin): Boolean =
+        p.kind == "kino-js" && p.rawRepoBase.isNotBlank() &&
+            (p.id.contains("xuper", ignoreCase = true) || p.name.equals("Xuper", ignoreCase = true))
+
     suspend fun loadChannels(
         playlists: List<M3uPlaylist>,
         plugins: List<InstalledPlugin> = emptyList(),
     ): Pair<List<LiveChannel>, List<String>> = coroutineScope {
         val enabled = playlists.filter { it.enabled && it.url.isNotBlank() }
-        val liveSources = plugins.filter { !it.disabled && (it.kind == "live-web" || it.hasLive || isStremioLivePlugin(it)) }
+        val liveSources = plugins.filter { !it.disabled && (it.kind == "live-web" || it.hasLive || isStremioLivePlugin(it) || isXuperLivePlugin(it)) }
         if (enabled.isEmpty() && liveSources.isEmpty()) return@coroutineScope emptyList<LiveChannel>() to emptyList()
 
         val epgUrls = mutableSetOf<String>()

@@ -21,7 +21,6 @@ interface HomeHeroProps {
   heroItems: MediaItem[];
   /** Changing it (the tab) scrolls back to the top and shows the first slide again. */
   resetKey: string;
-  liteMode: boolean;
   myListIds: Set<string>;
   onScrolledChange: (scrolled: boolean) => void;
   onPlayItem: (item: MediaItem) => void;
@@ -39,7 +38,6 @@ interface HomeHeroProps {
 const HomeHeroView: React.FC<HomeHeroProps> = ({
   heroItems,
   resetKey,
-  liteMode,
   myListIds,
   onScrolledChange,
   onPlayItem,
@@ -141,8 +139,8 @@ const HomeHeroView: React.FC<HomeHeroProps> = ({
   // Lite mode: the hero keeps its text and buttons but skips the big artwork.
   // Normal mode uses 1280px (sharp on 1080p/windowed, ~55% less RAM and faster decode than 1920px).
   const heroArt = useMemo(
-    () => (hero && !liteMode ? resizedImageUrl(hero.backdrop || hero.poster, 1280) : ''),
-    [hero, liteMode],
+    () => (hero ? resizedImageUrl(hero.backdrop || hero.poster, 1280) : ''),
+    [hero],
   );
   const heroTitleClass = useMemo(() => {
     const len = hero?.title.length || 0;
@@ -226,7 +224,7 @@ const HomeHeroView: React.FC<HomeHeroProps> = ({
                     type="button"
                     onClick={() => onPlayItem(hero)}
                     style={{ backgroundColor: 'var(--ot-accent)', color: 'var(--ot-accent-ink)' }}
-                    className="flex h-[50px] items-center gap-2.5 rounded-[10px] px-7 text-[16.5px] font-bold transition duration-150 hover:-translate-y-0.5 hover:brightness-90 cursor-pointer"
+                    className="flex h-[50px] items-center gap-2.5 rounded-full px-7 text-[16.5px] font-bold transition duration-150 hover:-translate-y-0.5 hover:brightness-90 cursor-pointer"
                   >
                     <Play className="h-5 w-5 fill-current" />
                     <span>Reproducir</span>
@@ -235,7 +233,7 @@ const HomeHeroView: React.FC<HomeHeroProps> = ({
                   <button
                     type="button"
                     onClick={() => onOpenDetail(hero)}
-                    className="flex h-[50px] items-center gap-2.5 rounded-[10px] bg-white/[0.15] px-6 text-[16.5px] font-bold text-white transition duration-150 hover:-translate-y-0.5 hover:bg-white/[0.25] light:bg-fg/[0.10] light:text-fg light:hover:bg-fg/[0.18] cursor-pointer"
+                    className="flex h-[50px] items-center gap-2.5 rounded-full bg-white/[0.15] px-6 text-[16.5px] font-bold text-white transition duration-150 hover:-translate-y-0.5 hover:bg-white/[0.25] light:bg-fg/[0.10] light:text-fg light:hover:bg-fg/[0.18] cursor-pointer"
                   >
                     <Info className="h-5 w-5" />
                     <span>Más información</span>

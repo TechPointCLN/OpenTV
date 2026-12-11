@@ -311,6 +311,8 @@ data class AppearancePrefs(
     val textLarge: Boolean = false,
     val tvMarginIndex: Int = 0, // 0, 1, 2
     val liteMode: Boolean = false,
+    /** False until the viewer chooses Lite/Normal explicitly; TV defaults to Lite. */
+    val liteModeExplicit: Boolean = false,
     // "dark" (default) or "light"; unknown values fall back to dark.
     val theme: String = "dark",
 )

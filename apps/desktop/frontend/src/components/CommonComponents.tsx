@@ -124,7 +124,7 @@ export const PosterCard: React.FC<{
 }> = React.memo(({ item, compact = false, fluid = false, captionMode = 'none', onClick, onSelect }) => {
   const [failed, setFailed] = useState(false);
   const [loaded, setLoaded] = useState(false);
-  const src = useMemo(() => resizedImageUrl(item.poster, compact ? 240 : 300), [item.poster, compact]);
+  const src = useMemo(() => resizedImageUrl(item.poster, compact ? 360 : 460), [item.poster, compact]);
   const kindLabel = item.type === 'anime' ? 'Serie' : item.type === 'series' ? 'Serie' : 'Película';
 
   const widthClass = fluid

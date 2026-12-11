@@ -31,7 +31,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -252,6 +252,15 @@ fun TvHomeCatalog(
     }
 
     val heroPlayFocus = remember { FocusRequester() }
+    // Down from "Más información" must land on Seguir viendo, not skip to trending.
+    val continueFirstFocus = remember { FocusRequester() }
+    // Explicit row navigation avoids Compose focus-search skipping an off-screen row.
+    val rowFocus = remember { mutableMapOf<Int, FocusRequester>() }
+    var focusedRow by remember { mutableIntStateOf(-1) }
+    LaunchedEffect(tab) {
+        rowFocus.clear()
+        focusedRow = -1
+    }
     val restoreKey = remember(tab) { focusMemory.key }
     // When the last "Seguir viendo" card is removed, return focus to the hero.
     LaunchedEffect(filteredContinue.size, continueRowEmptied) {
@@ -320,7 +329,33 @@ fun TvHomeCatalog(
         LazyColumn(
             state = listState,
             contentPadding = PaddingValues(top = listTopPad, bottom = 140.dp),
-            modifier = modifier.fillMaxSize(),
+            modifier = modifier
+                .fillMaxSize()
+                .onPreviewKeyEvent { ev ->
+                    if (ev.type != KeyEventType.KeyDown || focusedRow <= 0) return@onPreviewKeyEvent false
+                    val down = ev.key == Key.DirectionDown
+                    val up = ev.key == Key.DirectionUp
+                    if (!down && !up) return@onPreviewKeyEvent false
+                    val target = if (down) focusedRow + 1 else focusedRow - 1
+                    if (target == 0) {
+                        rowScrollJob?.cancel()
+                        heroPlayFocus.requestFocus()
+                        return@onPreviewKeyEvent true
+                    }
+                    if (target < 0) return@onPreviewKeyEvent false
+                    val requester = rowFocus[target]
+                    if (requester != null) {
+                        requester.requestFocus()
+                    } else {
+                        // The neighbouring row may not be composed yet: bring it in, then focus.
+                        scope.launch {
+                            runCatching { listState.animateScrollToItem(target) }
+                            delay(90L)
+                            rowFocus[target]?.requestFocus()
+                        }
+                    }
+                    true
+                },
         ) {
             var idx = 0
             if (heroItems.isNotEmpty()) {
@@ -343,9 +378,11 @@ fun TvHomeCatalog(
                         onToggleList = onToggleMyList,
                         playFocus = heroPlayFocus,
                         upFocus = topBarFocus,
+                        downFocus = if (filteredContinue.isNotEmpty()) continueFirstFocus else null,
                         modifier = Modifier.onFocusChanged {
                             heroFocused = it.hasFocus
                             if (it.hasFocus) {
+                                focusedRow = -1
                                 focusMemory.key = "hero"
                                 focusRowAt(heroIdx)
                             }
@@ -362,11 +399,16 @@ fun TvHomeCatalog(
                 item(key = "continue_${tab.id}", contentType = "continue_row") {
                     TvRow(
                         title = "Seguir viendo",
-                        onRowFocused = { focusRowAt(rowIdx) },
+                        onRowFocused = {
+                            focusedRow = rowIdx
+                            focusRowAt(rowIdx)
+                        },
                         rowSpec = rowSpec,
                         rowHeight = 104.5.dp,
-                    ) {
-                        items(filteredContinue, key = { "cw_${it.itemId}_${it.season}_${it.episode}" }) { entry ->
+                        firstFocus = continueFirstFocus,
+                    ) { firstFocus ->
+                        rowFocus[rowIdx] = firstFocus
+                        itemsIndexed(filteredContinue, key = { _, it -> "cw_${it.itemId}_${it.season}_${it.episode}" }) { index, entry ->
                             val k = "cw_${entry.itemId}_${entry.season}_${entry.episode}"
                             TvContinueCard(
                                 entry = entry,
@@ -376,15 +418,19 @@ fun TvHomeCatalog(
                                     val idx = filteredContinue.indexOfFirst { it.itemId == entry.itemId }
                                     val next = filteredContinue.getOrNull(idx + 1)
                                         ?: filteredContinue.getOrNull(idx - 1)
-                                    pendingContinueFocus = next?.let { "cw_${it.itemId}_${it.season}_${it.episode}" }
+                                    // Remove first: focusing the neighbour before the list
+                                    // updates makes Compose drop that focus when the card
+                                    // is recomposed, and the hero receives it instead.
                                     continueRowEmptied = next == null
                                     onRemoveEntry(entry)
+                                    pendingContinueFocus = next?.let { "cw_${it.itemId}_${it.season}_${it.episode}" }
                                 },
                                 onFocused = {
                                     focusMemory.key = k
                                     if (pendingContinueFocus == k) pendingContinueFocus = null
                                 },
                                 restoreFocus = k == restoreKey || k == pendingContinueFocus,
+                                modifier = if (index == 0) Modifier.focusRequester(continueFirstFocus) else Modifier,
                             )
                         }
                     }
@@ -394,19 +440,26 @@ fun TvHomeCatalog(
             rows.forEach { row ->
                 val rowIdx = idx++
                 item(key = row.id, contentType = "poster_row") {
+                    val firstFocus = remember(rowIdx) { FocusRequester() }
                     TvRow(
                         title = row.title,
-                        onRowFocused = { focusRowAt(rowIdx) },
+                        onRowFocused = {
+                            focusedRow = rowIdx
+                            focusRowAt(rowIdx)
+                        },
                         rowSpec = rowSpec,
                         rowHeight = PosterH,
-                    ) {
-                        items(row.items, key = { "${row.id}_${it.id}" }) { item ->
+                        firstFocus = firstFocus,
+                    ) { firstFocus ->
+                        rowFocus[rowIdx] = firstFocus
+                        itemsIndexed(row.items, key = { _, it -> "${row.id}_${it.id}" }) { index, item ->
                             val k = "${row.id}_${item.id}"
                             TvPosterCard(
                                 item = item,
                                 onClick = { onOpenDetail(item) },
                                 onFocused = { focusMemory.key = k },
                                 restoreFocus = k == restoreKey,
+                                modifier = if (index == 0) Modifier.focusRequester(firstFocus) else Modifier,
                             )
                         }
                     }
@@ -486,7 +539,8 @@ private fun TvRow(
     onRowFocused: () -> Unit,
     rowSpec: BringIntoViewSpec,
     rowHeight: Dp,
-    content: androidx.compose.foundation.lazy.LazyListScope.() -> Unit,
+    firstFocus: FocusRequester,
+    content: androidx.compose.foundation.lazy.LazyListScope.(FocusRequester) -> Unit,
 ) {
     Column(
         modifier = Modifier
@@ -516,7 +570,7 @@ private fun TvRow(
                     // without the white frame being clipped by the row bounds.
                     .height(rowHeight + 20.dp)
                     .focusProperties { enter = { memory.last ?: FocusRequester.Default } },
-                content = content,
+                content = { content(firstFocus) },
             )
         }
     }
@@ -528,7 +582,7 @@ private fun rememberResizedModel(url: String, widthPx: Int): Any? {
     val ui = LocalOpenTvUi.current
     // TV always uses the lean ~60% image width (same memory/decode speed as lite mode)
     // while keeping hero and episode artwork visible in normal mode.
-    val w = com.techpoint.opentv.ui.components.liteWidth(widthPx, ui.liteMode || ui.isTv)
+    val w = com.techpoint.opentv.ui.components.liteWidth(widthPx, ui.liteMode)
     return remember(url, w) {
         if (url.isBlank()) null
         else ImageRequest.Builder(ctx)
@@ -545,13 +599,14 @@ fun TvPosterCard(
     onClick: () -> Unit,
     onFocused: () -> Unit = {},
     restoreFocus: Boolean = false,
+    modifier: Modifier = Modifier,
 ) {
     val ui = LocalOpenTvUi.current
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
     val scaleState = animateFloatAsState(
-        targetValue = if (focused) 1.08f else 1f,
-        animationSpec = tween(durationMillis = 120),
+        targetValue = if (focused) (if (ui.liteMode) 1.04f else 1.08f) else 1f,
+        animationSpec = tween(durationMillis = if (ui.liteMode) 80 else 120),
         label = "posterScale",
     )
     val shape = RoundedCornerShape(8.dp)
@@ -572,7 +627,7 @@ fun TvPosterCard(
     }
 
     Box(
-        modifier = Modifier
+        modifier = modifier
             .size(PosterW, PosterH)
             .zIndex(if (focused) 1f else 0f)
             .graphicsLayer {
@@ -594,7 +649,7 @@ fun TvPosterCard(
             .clickable(interactionSource = interaction, indication = null, onClick = onClick),
     ) {
         val img = item.poster.ifBlank { item.backdrop }
-        val model = rememberResizedModel(img, 280)
+        val model = rememberResizedModel(img, if (ui.isLowSpec) 240 else 280)
         if (model != null) {
             AsyncImage(
                 model = model,
@@ -671,13 +726,14 @@ private fun TvContinueCard(
     onRemove: () -> Unit,
     onFocused: () -> Unit,
     restoreFocus: Boolean,
+    modifier: Modifier = Modifier,
 ) {
     val ui = LocalOpenTvUi.current
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
     val scaleState = animateFloatAsState(
-        targetValue = if (focused) 1.08f else 1f,
-        animationSpec = tween(durationMillis = 120),
+        targetValue = if (focused) (if (ui.liteMode) 1.04f else 1.08f) else 1f,
+        animationSpec = tween(durationMillis = if (ui.liteMode) 80 else 120),
         label = "cwScale",
     )
     val shape = RoundedCornerShape(8.dp)
@@ -699,7 +755,7 @@ private fun TvContinueCard(
     val cwVignette = remember { Brush.verticalGradient(0.4f to Color.Transparent, 1f to Color(0xE6000000)) }
 
     Box(
-        modifier = Modifier
+        modifier = modifier
             .size(186.dp, 104.5.dp)
             .zIndex(if (focused) 1f else 0f)
             .graphicsLayer {
@@ -806,6 +862,7 @@ private fun TvHero(
     onToggleList: (MediaItem) -> Unit,
     playFocus: FocusRequester,
     upFocus: FocusRequester? = null,
+    downFocus: FocusRequester? = null,
     modifier: Modifier = Modifier,
 ) {
     val baseItem = items.getOrNull(selectedIndex) ?: return
@@ -816,6 +873,11 @@ private fun TvHero(
     ) else baseItem
     // ↑ from the hero buttons goes to the top bar (the LazyColumn would swallow it otherwise).
     val upMod = Modifier.focusProperties { if (upFocus != null) up = upFocus }
+    // ↓ from "Más información" must land on Seguir viendo, not skip to trending.
+    val downTarget = downFocus
+    val moreInfoMod = upMod.then(
+        if (downTarget != null) Modifier.focusProperties { down = downTarget } else Modifier,
+    )
     val inList = isInMyList(item.id)
 
     // Full-bleed to the top edge: the backdrop also fills the area behind the top bar
@@ -829,7 +891,7 @@ private fun TvHero(
                 .height(330.dp + TopBarSpace),
         ) {
             // Lite mode: no hero artwork.
-            val model = rememberResizedModel(if (LocalOpenTvUi.current.liteMode) "" else item.backdrop, 1280)
+            val model = rememberResizedModel(item.backdrop, 1280)
             if (model != null) {
                 AsyncImage(
                     model = model,
@@ -916,7 +978,7 @@ private fun TvHero(
             Spacer(Modifier.height(1.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 TvHeroButton("Reproducir", Icons.Rounded.PlayArrow, primary = true, onClick = { onPlay(item) }, modifier = upMod.focusRequester(playFocus))
-                TvHeroButton("Más información", Icons.Rounded.Info, primary = false, onClick = { onDetails(item) }, modifier = upMod)
+                TvHeroButton("Más información", Icons.Rounded.Info, primary = false, onClick = { onDetails(item) }, modifier = moreInfoMod)
                 TvHeroRoundButton(
                     // Same centred-plus bookmark as the detail preview, like PC's `BookmarkPlus`.
                     icon = if (inList) Icons.Rounded.Bookmark else V1Icons.MyListAdd,
@@ -977,7 +1039,7 @@ private fun TvHeroButton(
     val ui = LocalOpenTvUi.current
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
-    val shape = RoundedCornerShape(6.dp)
+    val shape = RoundedCornerShape(percent = 50)
     val bg = when {
         primary -> ui.accent.color
         OpenTvColors.isLight -> OpenTvColors.fg(0.10f)
@@ -988,7 +1050,7 @@ private fun TvHeroButton(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(7.dp),
         modifier = modifier
-            .tvFocusRing(focused, 6.dp, OpenTvColors.FocusRing)
+            .tvFocusRing(focused, 19.dp, OpenTvColors.FocusRing)
             .height(38.dp)
             .clip(shape)
             .background(bg)

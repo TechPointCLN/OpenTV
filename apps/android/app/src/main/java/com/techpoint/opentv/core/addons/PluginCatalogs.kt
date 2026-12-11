@@ -120,6 +120,7 @@ object PluginCatalogs {
     }
 
     private const val ANIMESTV_URL = "https://raw.githubusercontent.com/TechPointCLN/opentv-sources/main/animestv/kino-plugin.json"
+    const val XUPER_URL = "https://opentv-xuper-relay.opentv-xuper-relay.workers.dev/tpX9mK4vR7qW2nL8zB5cH3jP/xuper/kino-plugin.json"
     private val OldAnimeAv1Base = stremioBaseFromUrl("https://raw.githubusercontent.com/LifReizei/K-Av1/HEAD/kino-plugin.json")
     private val AnimesTvBase = stremioBaseFromUrl(ANIMESTV_URL)
 
@@ -217,6 +218,18 @@ object PluginCatalogs {
     )
 
     val CommunityCatalog: List<CommunityPlugin> = listOf(
+        CommunityPlugin(
+            id = "xuper",
+            name = "Xuper TV",
+            url = XUPER_URL,
+            description = "Películas, series y canales en vivo en español latino por enlace directo",
+            category = "directas",
+            kind = "kino-js",
+            logo = "https://opentv-xuper-relay.opentv-xuper-relay.workers.dev/tpX9mK4vR7qW2nL8zB5cH3jP/xuper/icon.png",
+            tvEssential = true,
+            recommendedRankTv = 3,
+            recommendedRankPhone = 3,
+        ),
         CommunityPlugin(
             id = "fuentestv",
             name = "FuentesTV",

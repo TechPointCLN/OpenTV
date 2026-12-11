@@ -99,6 +99,7 @@ export function isBuiltinUrl(url: string): boolean {
 }
 
 const ANIMESTV_URL = 'https://raw.githubusercontent.com/TechPointCLN/opentv-sources/main/animestv/kino-plugin.json';
+export const XUPER_URL = 'https://opentv-xuper-relay.opentv-xuper-relay.workers.dev/tpX9mK4vR7qW2nL8zB5cH3jP/xuper/kino-plugin.json';
 const OLD_ANIMEAV1_BASE = stremioBaseFromUrl('https://raw.githubusercontent.com/LifReizei/K-Av1/HEAD/kino-plugin.json');
 const ANIMESTV_BASE = stremioBaseFromUrl(ANIMESTV_URL);
 
@@ -232,6 +233,7 @@ export const PRESET_M3U_LISTS: M3uPlaylist[] = [
 export const COMMUNITY_PLUGINS: CommunityPlugin[] = [
   { id: 'fuentestv', name: 'FuentesTV', url: 'https://raw.githubusercontent.com/TechPointCLN/opentv-sources/main/fuentestv/kino-plugin.json', description: 'Películas y series en español latino, castellano y subtitulado en HD por enlace directo', category: 'directas', kind: 'kino-js', logo: 'https://raw.githubusercontent.com/TechPointCLN/opentv-sources/main/fuentestv/icon.png', recommendedRank: 1 },
   { id: 'animestv', name: 'AnimesTV', url: ANIMESTV_URL, description: 'Anime en español latino y subtitulado en HD por enlace directo HLS', category: 'directas', kind: 'kino-js', logo: 'https://raw.githubusercontent.com/TechPointCLN/opentv-sources/main/animestv/icon.png', recommendedRank: 2 },
+  { id: 'xuper', name: 'Xuper TV', url: XUPER_URL, description: 'Películas, series y canales en vivo en español latino por enlace directo', category: 'directas', kind: 'kino-js', logo: 'https://opentv-xuper-relay.opentv-xuper-relay.workers.dev/tpX9mK4vR7qW2nL8zB5cH3jP/xuper/icon.png', recommendedRank: 3 },
   { id: 'torrentio', name: 'Torrentio', url: 'https://torrentio.strem.fun/manifest.json', description: 'El catálogo torrent más amplio con audio latino, castellano, 4K HDR y Dolby', category: 'torrents', kind: 'stremio', logo: 'https://torrentio.strem.fun/images/logo_v1.png', recommendedRank: 4 },
   { id: 'cuevana_pro', name: 'Cuevana Pro', url: 'https://raw.githubusercontent.com/xuper-plugin/kino-plugin-cuevanapro/HEAD/kino-plugin.json', description: 'Catálogo amplio de películas y series en español latino y subtitulado', category: 'directas', kind: 'kino-js', logo: 'https://raw.githubusercontent.com/xuper-plugin/kino-plugin-cuevanapro/HEAD/icon.png' },
   { id: 'peerflix_es', name: 'Peerflix ES', url: 'https://addon.peerflix.mov/language=es,en/manifest.json', description: 'Películas y series con audio en español latino y castellano primero', category: 'torrents', kind: 'stremio', logo: 'https://peerflix.mov/static/logo.png' },

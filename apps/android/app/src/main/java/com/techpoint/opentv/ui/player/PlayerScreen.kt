@@ -667,18 +667,9 @@ fun VodPlayerScreen(
         }
     }
 
-    // Bundled subtitles delivered by the source itself (Xuper's synced tracks) are the
-    // next best thing after embedded ones: attach the Spanish one automatically.
-    LaunchedEffect(externalSubs, state.textTracks, subtitlesManuallyChosen) {
-        if (subtitlesManuallyChosen || activeExternalSubId != null || state.textTracks.isNotEmpty()) {
-            return@LaunchedEffect
-        }
-        val bundled = externalSubs.firstOrNull {
-            it.id.startsWith("src_") && (SubtitleOrder.isSpanish(it.lang, it.label) || SubtitleOrder.isEnglish(it.lang, it.label))
-        } ?: return@LaunchedEffect
-        activeExternalSubId = bundled.id
-        player.attachExternalSubtitle(bundled.url, bundled.lang, bundled.label)
-    }
+    // Xuper (and other bundled sources) can offer subtitles, but they stay OFF until
+    // the viewer picks one in Audio y subtítulos. Previously this effect attached the
+    // first Spanish/English bundled track automatically on every playback.
 
     // Periodically persist watch progress
     LaunchedEffect(item.id, episode?.id) {
@@ -1907,12 +1898,13 @@ private fun PlayerLoadingScreen(
     val ui = LocalOpenTvUi.current
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         val rawArt = item.backdrop.ifBlank { item.poster }
-        val art = rawArt.replace(Regex("^(https://image\\.tmdb\\.org/t/p/)w\\d+/", RegexOption.IGNORE_CASE), "$1w1920/")
+        val artWidth = if (ui.isLowSpec) 1280 else 1920
+        val art = rawArt.replace(Regex("^(https://image\\.tmdb\\.org/t/p/)w\\d+/", RegexOption.IGNORE_CASE), "$1w$artWidth/")
         if (art.isNotBlank()) {
             OpenTvImage(
                 url = art,
                 contentDescription = null,
-                targetWidthPx = if (ui.isLowSpec) 1600 else 1920,
+                targetWidthPx = artWidth,
                 modifier = Modifier.fillMaxSize(),
             )
             Box(

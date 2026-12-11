@@ -226,11 +226,16 @@ class JsPluginHost(
         onPluginDone: ((plugin: InstalledPlugin, sources: List<StreamSource>, failure: String?) -> Unit)? = null,
     ): List<StreamSource> = fetchStreamsForSubset(item, season, episode, plugins, plugins, onPluginDone)
 
+    /** Older Xuper installs may predate the `live` capability flag; its plugin exports live(). */
+    private fun isXuperLivePlugin(p: InstalledPlugin): Boolean =
+        p.kind == "kino-js" && p.rawRepoBase.isNotBlank() &&
+            (p.id.contains("xuper", ignoreCase = true) || p.name.equals("Xuper", ignoreCase = true))
+
     /** Calls `live()` on every enabled JS live adapter, in parallel. */
     suspend fun fetchLiveChannels(plugins: List<InstalledPlugin>): List<LiveChannel> {
         installed = plugins
         val livePlugins = plugins.filter {
-            !it.disabled && it.kind == "kino-js" && it.hasLive && it.rawRepoBase.isNotBlank()
+            !it.disabled && it.kind == "kino-js" && (it.hasLive || isXuperLivePlugin(it)) && it.rawRepoBase.isNotBlank()
         }
         if (livePlugins.isEmpty()) return emptyList()
         return coroutineScope {

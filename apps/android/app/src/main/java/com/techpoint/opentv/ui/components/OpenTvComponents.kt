@@ -122,7 +122,7 @@ fun OpenTvImage(
     val ui = LocalOpenTvUi.current
     // TV always uses the lean ~60% image width (same memory/decode footprint as lite mode)
     // while keeping hero, detail, and episode artwork visible in normal mode.
-    val widthPx = liteWidth(targetWidthPx, ui.liteMode || ui.isTv)
+    val widthPx = liteWidth(targetWidthPx, ui.liteMode)
     val resolved = remember(url, widthPx) {
         if (url.isNullOrBlank()) null
         else RustServiceBridge.resizedImageUrl(url, widthPx) ?: url
@@ -504,8 +504,7 @@ fun HeroBanner(
             .background(OpenTvColors.BgCanvas),
     ) {
         OpenTvImage(
-            // Lite mode: the hero keeps its text and buttons, without the big artwork.
-            url = if (ui.liteMode) null else item.backdrop.ifBlank { item.poster },
+            url = item.backdrop.ifBlank { item.poster },
             contentDescription = item.title,
             targetWidthPx = if (ui.isTv) 1280 else 1080,
             modifier = Modifier

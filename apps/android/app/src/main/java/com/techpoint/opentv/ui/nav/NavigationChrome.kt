@@ -369,7 +369,7 @@ fun TvTopBar(
             Spacer(Modifier.width(4.dp))
             TvTopIcon(V1Icons.MyList, "Mi lista", onMyList, downMod)
             Spacer(Modifier.width(4.dp))
-            ProfileAvatarButton(profile = activeProfile, onClick = onProfile, size = 30.dp, modifier = downMod)
+            ProfileAvatarButton(profile = activeProfile, onClick = onProfile, size = 36.dp, modifier = downMod)
             Spacer(Modifier.width(13.5.dp))
             Box(Modifier.width(0.75.dp).height(14.dp).background(OpenTvColors.fg(0.2f)))
             Spacer(Modifier.width(13.5.dp))
@@ -393,14 +393,20 @@ private fun TvTopIcon(icon: ImageVector, description: String, onClick: () -> Uni
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
-            .size(40.dp)
+            .size(36.dp)
+            .background(OpenTvColors.fg(0.15f), CircleShape)
+            .border(
+                width = if (focused) 2.dp else 0.dp,
+                color = if (focused) Color.White else Color.Transparent,
+                shape = CircleShape,
+            )
             .clickable(interactionSource = interaction, indication = null, onClick = onClick),
     ) {
         Icon(
             imageVector = icon,
             contentDescription = description,
             tint = if (focused) ui.accent.color else OpenTvColors.Content,
-            modifier = Modifier.size(if (focused) 25.dp else 21.dp),
+            modifier = Modifier.size(18.dp),
         )
     }
 }
@@ -557,14 +563,20 @@ private fun TopBarActionIcon(
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
-            .size(40.dp)
+            .size(36.dp)
+            .background(OpenTvColors.fg(0.15f), CircleShape)
+            .border(
+                width = if (focused) 2.dp else 0.dp,
+                color = if (focused) Color.White else Color.Transparent,
+                shape = CircleShape,
+            )
             .clickable(interactionSource = interaction, indication = null, onClick = onClick),
     ) {
         Icon(
             imageVector = icon,
             contentDescription = description,
             tint = if (focused) ui.accent.color else OpenTvColors.Content,
-            modifier = Modifier.size(if (focused) 24.dp else 21.dp),
+            modifier = Modifier.size(18.dp),
         )
     }
 }

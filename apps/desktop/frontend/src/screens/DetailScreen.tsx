@@ -28,7 +28,6 @@ import { classifyTitle } from '../services/sourceIntelligence';
 import { formatDuration, localizedGenres } from '../services/locales';
 import { forTitle, rankSources, runtimeMinutesOf } from '../services/sourceRanker';
 import { desktopApi, resizedImageUrl } from '../services/tauri';
-import { isLiteMode } from '../services/liteMode';
 import { PosterCard, ScrollRow, SourcePickerModal, useDragScroll } from '../components/CommonComponents';
 import { EpisodeThumb } from '../components/EpisodeThumb';
 import { episodeTitle } from '../services/episodeDisplay';
@@ -201,19 +200,17 @@ export const DetailScreen: React.FC<DetailScreenProps> = ({
 
   const item = detail.item;
 
-  const lite = isLiteMode();
-  // Lite mode skips the big backdrop: the title opens with text only.
+  // Same structure in both modes: only image decode size / prefetch / animation
+  // budget below changes with Lite mode, never the visible layout.
   const artSrc = useMemo(
     () => {
-      if (lite) return '';
       const raw = item.backdrop || item.poster;
       const hd = raw.replace(/^(https:\/\/image\.tmdb\.org\/t\/p\/)w\d+\//i, '$1w1920/');
       return resizedImageUrl(hd, 1920);
     },
-    [item.backdrop, item.poster, lite],
+    [item.backdrop, item.poster],
   );
   // Same width as the poster cards, so the file is usually already in the browser cache.
-  const posterSrc = useMemo(() => (lite ? resizedImageUrl(item.poster, 400) : ''), [item.poster, lite]);
   const genres = useMemo(() => localizedGenres(item.genres, 3), [item.genres]);
 
   // Episode to resume: the one played last (any number), or the next one after a finished
@@ -488,22 +485,7 @@ export const DetailScreen: React.FC<DetailScreenProps> = ({
         </div>
       )}
 
-      {/* Lite mode: the poster (same small file the card already loaded) instead of the backdrop. */}
-      {lite && posterSrc && (
-        <div
-          style={{ right: 'var(--ot-gutter)' }}
-          className="pointer-events-none absolute top-14 z-0 hidden w-[clamp(150px,15vw,230px)] md:block"
-        >
-          <img
-            key={posterSrc}
-            src={posterSrc}
-            alt=""
-            decoding="async"
-            onLoad={(e) => e.currentTarget.classList.remove('opacity-0')}
-            className="aspect-[2/3] w-full rounded-[16px] object-cover opacity-0 shadow-[0_24px_60px_rgba(0,0,0,0.6)] ring-1 ring-fg/10 transition-opacity duration-200"
-          />
-        </div>
-      )}
+      {/* Same backdrop is used in both modes; Lite only changes decode/prefetch work. */}
 
       {/* Main Content aligned to `--ot-gutter` */}
       <div
@@ -565,7 +547,7 @@ export const DetailScreen: React.FC<DetailScreenProps> = ({
                 type="button"
                 onClick={onOpenPlugins}
                 style={{ backgroundColor: 'var(--ot-accent)', color: 'var(--ot-accent-ink)' }}
-                className="h-10 rounded-xl px-4 text-[13.5px] font-bold transition duration-150 hover:-translate-y-0.5 hover:brightness-90 cursor-pointer"
+                className="h-10 rounded-full px-4 text-[13.5px] font-bold transition duration-150 hover:-translate-y-0.5 hover:brightness-90 cursor-pointer"
               >
                 Ir a Fuentes
               </button>
@@ -577,7 +559,7 @@ export const DetailScreen: React.FC<DetailScreenProps> = ({
                     type="button"
                     onClick={() => triggerPlay(defaultEpisode, false)}
                     style={{ backgroundColor: 'var(--ot-accent)', color: 'var(--ot-accent-ink)' }}
-                    className="relative flex h-[48px] items-center gap-2.5 overflow-hidden rounded-[10px] pr-6 pl-6 text-[15px] font-bold transition duration-150 hover:-translate-y-0.5 hover:brightness-90 cursor-pointer"
+                    className="relative flex h-[48px] items-center gap-2.5 overflow-hidden rounded-full pr-6 pl-6 text-[15px] font-bold transition duration-150 hover:-translate-y-0.5 hover:brightness-90 cursor-pointer"
                   >
                   <Play className="h-5 w-5 fill-current" />
                   <span>
@@ -606,7 +588,7 @@ export const DetailScreen: React.FC<DetailScreenProps> = ({
               <button
                 type="button"
                 onClick={() => triggerPlay(defaultEpisode, true)}
-                className="flex h-[48px] items-center gap-2.5 rounded-[10px] bg-white/[0.15] px-5 text-[14.5px] font-semibold text-fg transition duration-150 hover:-translate-y-0.5 hover:bg-white/[0.25] light:bg-fg/[0.10] light:hover:bg-fg/[0.18] cursor-pointer"
+                className="flex h-[48px] items-center gap-2.5 rounded-full bg-white/[0.15] px-5 text-[14.5px] font-semibold text-fg transition duration-150 hover:-translate-y-0.5 hover:bg-white/[0.25] light:bg-fg/[0.10] light:hover:bg-fg/[0.18] cursor-pointer"
               >
                 <ListFilter className="h-4 w-4" />
                 <span>Buscar fuentes</span>
@@ -737,55 +719,6 @@ export const DetailScreen: React.FC<DetailScreenProps> = ({
                     resumeTarget?.episode.season === ep.season && resumeTarget.episode.number === ep.number;
                   const resumeBadge = isResume ? (resumeTarget.next ? 'Siguiente' : 'Continuar') : '';
                   const resumeRing = isResume ? { boxShadow: '0 0 0 2px var(--ot-accent)' } : undefined;
-                  if (lite) {
-                    // Lite mode: same horizontal row of cards, designed without a picture.
-                    return (
-                      <div
-                        key={ep.id}
-                        data-ep={`${ep.season}-${ep.number}`}
-                        style={resumeRing}
-                        onClick={() => triggerPlay(ep, false)}
-                        className="group relative flex min-h-[148px] w-[clamp(240px,22vw,320px)] shrink-0 cursor-pointer flex-col gap-2 overflow-hidden rounded-[16px] border border-fg/[0.08] bg-fg/[0.04] p-4 select-none transition hover:border-fg/20 hover:bg-fg/[0.08]"
-                      >
-                        <div className="flex items-center gap-2">
-                          <span
-                            style={{ color: 'var(--ot-accent)' }}
-                            className="rounded-md bg-fg/[0.07] px-2 py-0.5 text-[11.5px] font-bold tracking-wide uppercase"
-                          >
-                            Episodio {ep.number}
-                          </span>
-                          {resumeBadge && (
-                            <span className="rounded-md bg-fg px-2 py-0.5 text-[11px] font-bold text-page">{resumeBadge}</span>
-                          )}
-                          <button
-                            type="button"
-                            title="Elegir fuente"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              triggerPlay(ep, true);
-                            }}
-                            className="ml-auto flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-fg/50 light:text-muted opacity-0 hover:bg-fg/15 hover:text-fg group-hover:opacity-100 cursor-pointer"
-                          >
-                            <ListFilter className="h-3.5 w-3.5" />
-                          </button>
-                          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-fg/[0.08] text-fg transition group-hover:bg-fg group-hover:text-black light:group-hover:text-white">
-                            <Play className="ml-0.5 h-3.5 w-3.5 fill-current" />
-                          </span>
-                        </div>
-                        <span className="line-clamp-2 text-[15px] font-semibold text-fg">{episodeTitle(ep)}</span>
-                        {ep.runtimeMin ? (
-                          <span className="text-[12px] font-medium text-fg/50 light:text-muted">
-                            {ep.runtimeMin} min
-                          </span>
-                        ) : null}
-                        {pct > 2 && (
-                          <div className="absolute inset-x-0 bottom-0 h-[3px] bg-fg/15">
-                            <div style={{ width: `${pct}%`, backgroundColor: 'var(--ot-accent)' }} className="h-full" />
-                          </div>
-                        )}
-                      </div>
-                    );
-                  }
                   const thumb = resizedImageUrl(ep.thumbnail, 640);
                   const fallbackThumb = resizedImageUrl(item.backdrop || item.poster, 640);
                   return (
