@@ -209,10 +209,10 @@ fun LiveTvScreen(
         }
     }
 
-    fun reloadLists() {
+    fun reloadLists(forceRefresh: Boolean = false) {
         scope.launch {
             loading = true
-            val (loaded, urls) = liveRepo.loadChannels(playlists, plugins)
+            val (loaded, urls) = liveRepo.loadChannels(playlists, plugins, forceRefresh = forceRefresh)
             channels = loaded
             epgUrls = urls
             loading = false
@@ -510,7 +510,7 @@ fun LiveTvScreen(
                             Text("Canales (${visibleChannels.size})", style = MaterialTheme.typography.titleLarge)
                             if (!ui.isTv) {
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    OpenTvRoundIconButton(Icons.Rounded.Refresh, "Actualizar", { reloadLists() }, size = 36.dp)
+                                    OpenTvRoundIconButton(Icons.Rounded.Refresh, "Actualizar", { reloadLists(forceRefresh = true) }, size = 36.dp)
                                     OpenTvRoundIconButton(Icons.Rounded.Close, "Cerrar", { drawerOpen = false }, size = 36.dp)
                                 }
                             }
@@ -694,7 +694,7 @@ fun LiveTvScreen(
         )
         LiveRoundButton(Icons.Rounded.CalendarMonth, "Programación", { activeChannel?.let { openSchedule(it) } }, size = size)
         LiveRoundButton(Icons.AutoMirrored.Rounded.List, "Guía", { guideOpen = true }, size = size)
-        if (!ui.isTv) LiveRoundButton(Icons.Rounded.Refresh, "Recargar", { reloadLists() }, size = size)
+        if (!ui.isTv) LiveRoundButton(Icons.Rounded.Refresh, "Recargar", { reloadLists(forceRefresh = true) }, size = size)
         LiveRoundButton(Icons.Rounded.Fullscreen, "Pantalla completa", { if (activeChannel != null) fullscreen = true }, size = size)
     }
 
@@ -889,7 +889,7 @@ fun LiveTvScreen(
                     onToggleFav = { activeChannel?.let { onToggleFavorite(it.url) } },
                     onGuide = { guideOpen = true },
                     onSchedule = { activeChannel?.let { openSchedule(it) } },
-                    onReload = { reloadLists() },
+                    onReload = { reloadLists(forceRefresh = true) },
                     onFullscreen = { fullscreen = true },
                 )
                 LazyColumn(

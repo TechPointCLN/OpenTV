@@ -231,7 +231,7 @@ class JsPluginHost(
         p.kind == "kino-js" && p.rawRepoBase.isNotBlank() &&
             (p.id.contains("xuper", ignoreCase = true) || p.name.contains("xuper", ignoreCase = true))
 
-    /** Calls `live()` on every enabled JS live adapter, in parallel (QuickJS first, WebView fallback). */
+    /** Calls `live()` on every enabled JS live adapter, in parallel (WebView V8 JIT so bulk 3DES decryption doesn't time out in QuickJS). */
     suspend fun fetchLiveChannels(plugins: List<InstalledPlugin>): List<LiveChannel> {
         installed = plugins
         val livePlugins = plugins.filter {
@@ -242,21 +242,7 @@ class JsPluginHost(
             livePlugins.map { plugin ->
                 async {
                     try {
-                        if (plugin.id !in quickJsFallback) {
-                            try {
-                                queryLivePlugin(plugin, useQuickJs = true)
-                            } catch (e: CallError) {
-                                if (e.code in FALLBACK_CODES) {
-                                    quickJsFallback.add(plugin.id)
-                                    Log.i(TAG, "${plugin.name} live: requiere WebView (${e.code}: ${e.message}), usando fallback")
-                                    querySlots.withPermit { withView(plugin.id) { queryLivePlugin(plugin, useQuickJs = false) } }
-                                } else {
-                                    throw e
-                                }
-                            }
-                        } else {
-                            querySlots.withPermit { withView(plugin.id) { queryLivePlugin(plugin, useQuickJs = false) } }
-                        }
+                        querySlots.withPermit { withView(plugin.id) { queryLivePlugin(plugin, useQuickJs = false) } }
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
@@ -1050,7 +1036,7 @@ class JsPluginHost(
 
     private companion object {
         const val TAG = "OpenTV-JsPlugins"
-        val FALLBACK_CODES = setOf("needs_webview", "boot_error", "load_error", "call_error", "no_reply", "runtime_error")
+        val FALLBACK_CODES = setOf("needs_webview", "boot_error", "load_error", "call_error", "no_reply", "runtime_error", "timeout")
         /** Sandbox keys of helper instances; never collides with an installed plugin id. */
         const val DOOR_KEY_PREFIX = "door\u0000"
         const val CSP = "default-src 'none'; script-src 'self' 'unsafe-eval'; base-uri 'none'; form-action 'none'"

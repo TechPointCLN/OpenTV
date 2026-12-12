@@ -1,5 +1,18 @@
 # Cambios
 
+## 4.0.2 — Navegación TV y carga de canales (2026-12-12)
+
+### Android TV / Fire TV / Android
+- **Navegación entre filas:** ↑/↓ explícito, sin saltarse filas y manteniendo la misma columna.
+- **Primer póster visible:** al volver desde la derecha ya no queda recortado bajo el riel.
+- **Seguir viendo:** conserva una posición lógica al moverse o borrar tarjetas.
+- **Modo Ligero y Normal:** misma navegación; Ligero solo acorta animaciones.
+- **Xuper TV:** caché de canales de 3 minutos; “Actualizar” fuerza recarga.
+- **TV en vivo:** lista perezosa, EPG limitado y un WebView a la vez en poca RAM.
+
+### Windows PC
+- Actualización de versión con las correcciones compartidas.
+
 ## 4.0.0 — Modos, primera ejecución y TV en vivo (2026-12-10)
 
 ### Android TV / Fire TV / Android

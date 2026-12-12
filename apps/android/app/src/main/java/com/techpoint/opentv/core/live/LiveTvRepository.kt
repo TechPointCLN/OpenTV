@@ -52,9 +52,38 @@ class LiveTvRepository(
         p.kind == "kino-js" && p.rawRepoBase.isNotBlank() &&
             (p.id.contains("xuper", ignoreCase = true) || p.name.contains("xuper", ignoreCase = true))
 
+    private data class CachedChannels(
+        val key: String,
+        val atMs: Long,
+        val value: Pair<List<LiveChannel>, List<String>>,
+    )
+    @Volatile private var channelsCache: CachedChannels? = null
+    private val channelsCacheTtlMs = 3 * 60_000L
+
+    private fun channelsKey(playlists: List<M3uPlaylist>, plugins: List<InstalledPlugin>): String =
+        buildString {
+            playlists.forEach { append(it.id).append('|').append(it.url).append('|').append(it.enabled).append(';') }
+            plugins.forEach { append(it.id).append('|').append(it.rawRepoBase).append('|').append(it.disabled).append(';') }
+        }
+
     suspend fun loadChannels(
         playlists: List<M3uPlaylist>,
         plugins: List<InstalledPlugin> = emptyList(),
+        forceRefresh: Boolean = false,
+    ): Pair<List<LiveChannel>, List<String>> {
+        val key = channelsKey(playlists, plugins)
+        val now = System.currentTimeMillis()
+        channelsCache?.takeIf { !forceRefresh && it.key == key && now - it.atMs < channelsCacheTtlMs }?.let {
+            return it.value
+        }
+        val loaded = loadChannelsFresh(playlists, plugins)
+        channelsCache = CachedChannels(key, now, loaded)
+        return loaded
+    }
+
+    private suspend fun loadChannelsFresh(
+        playlists: List<M3uPlaylist>,
+        plugins: List<InstalledPlugin>,
     ): Pair<List<LiveChannel>, List<String>> = coroutineScope {
         val enabled = playlists.filter { it.enabled && it.url.isNotBlank() }
         val liveSources = plugins.filter { !it.disabled && (it.kind == "live-web" || it.hasLive || isStremioLivePlugin(it) || isXuperLivePlugin(it)) }

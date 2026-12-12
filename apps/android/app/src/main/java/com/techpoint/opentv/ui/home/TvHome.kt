@@ -47,6 +47,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -66,6 +67,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.focus.focusProperties
@@ -84,6 +86,7 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -128,10 +131,31 @@ class HomeFocusMemory {
     val focus = FocusMemory()
 }
 
+/** Per-row card requesters and last column, so ↑/↓ keeps the same column. */
+private class RowFocusRegistry {
+    val requesters = mutableMapOf<Int, MutableMap<Int, FocusRequester>>()
+    val lastColumn = mutableMapOf<Int, Int>()
+    val counts = mutableMapOf<Int, Int>()
+
+    fun requester(row: Int, column: Int): FocusRequester =
+        requesters.getOrPut(row) { mutableMapOf() }.getOrPut(column) { FocusRequester() }
+
+    fun register(row: Int, column: Int, count: Int, requester: FocusRequester) {
+        requesters.getOrPut(row) { mutableMapOf() }[column] = requester
+        counts[row] = count
+    }
+
+    fun clear() {
+        requesters.clear()
+        lastColumn.clear()
+        counts.clear()
+    }
+}
+
 private val TvBg: Color @Composable @ReadOnlyComposable get() = OpenTvColors.BgCanvas
 
 // v1 TV metrics (1920x1080 canvas halved to dp).
-private val ContentStart = 120.dp
+private val ContentStart = 140.dp
 private val ContentEnd = 60.dp
 private val TopBarSpace = 76.dp
 private val PosterW = 131.dp
@@ -252,13 +276,11 @@ fun TvHomeCatalog(
     }
 
     val heroPlayFocus = remember { FocusRequester() }
-    // Down from "Más información" must land on Seguir viendo, not skip to trending.
-    val continueFirstFocus = remember { FocusRequester() }
-    // Explicit row navigation avoids Compose focus-search skipping an off-screen row.
-    val rowFocus = remember { mutableMapOf<Int, FocusRequester>() }
+    val focusManager = LocalFocusManager.current
+    val rowFocusRegistry = remember { RowFocusRegistry() }
     var focusedRow by remember { mutableIntStateOf(-1) }
     LaunchedEffect(tab) {
-        rowFocus.clear()
+        rowFocusRegistry.clear()
         focusedRow = -1
     }
     val restoreKey = remember(tab) { focusMemory.key }
@@ -315,10 +337,9 @@ fun TvHomeCatalog(
     // poster made the row visibly jump 2-3 cards on fast D-pad presses.
     val rowSpec: BringIntoViewSpec = remember(density) {
         RowScrollSpec(
-            // Keep the first poster clear of the left rail: the old 28dp lead let the
-            // row settle underneath the rail, so returning from the right clipped it.
-            lead = with(density) { ContentStart.toPx() },
-            trail = with(density) { ContentEnd.toPx() },
+            // Keep the first poster clear of the left rail and the focus scale.
+            lead = with(density) { (ContentStart + 8.dp).toPx() },
+            trail = with(density) { (ContentEnd + 8.dp).toPx() },
         )
     }
 
@@ -337,21 +358,39 @@ fun TvHomeCatalog(
                     val up = ev.key == Key.DirectionUp
                     if (!down && !up) return@onPreviewKeyEvent false
                     val target = if (down) focusedRow + 1 else focusedRow - 1
-                    if (target == 0) {
+                    if (target == 0 && heroItems.isNotEmpty()) {
                         rowScrollJob?.cancel()
-                        heroPlayFocus.requestFocus()
+                        runCatching { heroPlayFocus.requestFocus() }
                         return@onPreviewKeyEvent true
                     }
                     if (target < 0) return@onPreviewKeyEvent false
-                    val requester = rowFocus[target]
-                    if (requester != null) {
-                        requester.requestFocus()
-                    } else {
-                        // The neighbouring row may not be composed yet: bring it in, then focus.
-                        scope.launch {
-                            runCatching { listState.animateScrollToItem(target) }
-                            delay(90L)
-                            rowFocus[target]?.requestFocus()
+                    // Focus the target row explicitly. Native 2D search can skip a row
+                    // that is still being composed; scrolling first and retrying keeps
+                    // ↑/↓ predictable without skipping whole rows.
+                    val targetCount = rowFocusRegistry.counts[target] ?: 0
+                    val sourceColumn = rowFocusRegistry.lastColumn[focusedRow] ?: 0
+                    val column = (rowFocusRegistry.lastColumn[target] ?: sourceColumn)
+                        .coerceIn(0, (targetCount - 1).coerceAtLeast(0))
+                    rowScrollJob?.cancel()
+                    rowScrollJob = scope.launch {
+                        val visible = listState.layoutInfo.visibleItemsInfo.any { it.index == target }
+                        if (!visible) runCatching { listState.animateScrollToItem(target, rowCenterOffsetPx) }
+                        delay(80L)
+                        repeat(16) {
+                            val requester = rowFocusRegistry.requesters[target]?.get(column)
+                                ?: rowFocusRegistry.requesters[target]?.values?.firstOrNull()
+                            if (requester != null) {
+                                runCatching { requester.requestFocus() }
+                                return@launch
+                            }
+                            delay(60L)
+                        }
+                        // The row was off-screen; after scrolling it in, let Compose's
+                        // normal focus search land on its nearest card.
+                        runCatching {
+                            focusManager.moveFocus(
+                                if (down) FocusDirection.Down else FocusDirection.Up,
+                            )
                         }
                     }
                     true
@@ -378,7 +417,6 @@ fun TvHomeCatalog(
                         onToggleList = onToggleMyList,
                         playFocus = heroPlayFocus,
                         upFocus = topBarFocus,
-                        downFocus = if (filteredContinue.isNotEmpty()) continueFirstFocus else null,
                         modifier = Modifier.onFocusChanged {
                             heroFocused = it.hasFocus
                             if (it.hasFocus) {
@@ -405,11 +443,11 @@ fun TvHomeCatalog(
                         },
                         rowSpec = rowSpec,
                         rowHeight = 104.5.dp,
-                        firstFocus = continueFirstFocus,
-                    ) { firstFocus ->
-                        rowFocus[rowIdx] = firstFocus
+                    ) {
                         itemsIndexed(filteredContinue, key = { _, it -> "cw_${it.itemId}_${it.season}_${it.episode}" }) { index, entry ->
                             val k = "cw_${entry.itemId}_${entry.season}_${entry.episode}"
+                            val cardFocus = remember(rowIdx, index) { rowFocusRegistry.requester(rowIdx, index) }
+                            SideEffect { rowFocusRegistry.register(rowIdx, index, filteredContinue.size, cardFocus) }
                             TvContinueCard(
                                 entry = entry,
                                 onClick = { onResumeEntry(entry) },
@@ -426,11 +464,13 @@ fun TvHomeCatalog(
                                     pendingContinueFocus = next?.let { "cw_${it.itemId}_${it.season}_${it.episode}" }
                                 },
                                 onFocused = {
+                                    focusedRow = rowIdx
+                                    rowFocusRegistry.lastColumn[rowIdx] = index
                                     focusMemory.key = k
                                     if (pendingContinueFocus == k) pendingContinueFocus = null
                                 },
                                 restoreFocus = k == restoreKey || k == pendingContinueFocus,
-                                modifier = if (index == 0) Modifier.focusRequester(continueFirstFocus) else Modifier,
+                                focusRequester = cardFocus,
                             )
                         }
                     }
@@ -440,7 +480,6 @@ fun TvHomeCatalog(
             rows.forEach { row ->
                 val rowIdx = idx++
                 item(key = row.id, contentType = "poster_row") {
-                    val firstFocus = remember(rowIdx) { FocusRequester() }
                     TvRow(
                         title = row.title,
                         onRowFocused = {
@@ -449,17 +488,21 @@ fun TvHomeCatalog(
                         },
                         rowSpec = rowSpec,
                         rowHeight = PosterH,
-                        firstFocus = firstFocus,
-                    ) { firstFocus ->
-                        rowFocus[rowIdx] = firstFocus
+                    ) {
                         itemsIndexed(row.items, key = { _, it -> "${row.id}_${it.id}" }) { index, item ->
                             val k = "${row.id}_${item.id}"
+                            val cardFocus = remember(rowIdx, index) { rowFocusRegistry.requester(rowIdx, index) }
+                            SideEffect { rowFocusRegistry.register(rowIdx, index, row.items.size, cardFocus) }
                             TvPosterCard(
                                 item = item,
                                 onClick = { onOpenDetail(item) },
-                                onFocused = { focusMemory.key = k },
+                                onFocused = {
+                                    focusedRow = rowIdx
+                                    rowFocusRegistry.lastColumn[rowIdx] = index
+                                    focusMemory.key = k
+                                },
                                 restoreFocus = k == restoreKey,
-                                modifier = if (index == 0) Modifier.focusRequester(firstFocus) else Modifier,
+                                focusRequester = cardFocus,
                             )
                         }
                     }
@@ -521,26 +564,14 @@ private fun TvHomeSkeleton(modifier: Modifier = Modifier) {
     }
 }
 
-/**
- * Last focused card of one row. Replaces `focusRestorer()`, which in Compose 1.7 pins the
- * focused lazy item and crashes ("Release should only be called once") when the row is
- * disposed on a tab switch. A card registers itself on focus and unregisters on dispose.
- */
-class RowFocusMemory {
-    var last: FocusRequester? = null
-}
-
-val LocalRowFocusMemory = staticCompositionLocalOf<RowFocusMemory?> { null }
-
-@OptIn(ExperimentalFoundationApi::class, ExperimentalComposeUiApi::class)
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun TvRow(
     title: String,
     onRowFocused: () -> Unit,
     rowSpec: BringIntoViewSpec,
     rowHeight: Dp,
-    firstFocus: FocusRequester,
-    content: androidx.compose.foundation.lazy.LazyListScope.(FocusRequester) -> Unit,
+    content: androidx.compose.foundation.lazy.LazyListScope.() -> Unit,
 ) {
     Column(
         modifier = Modifier
@@ -557,20 +588,17 @@ private fun TvRow(
             maxLines = 1,
             modifier = Modifier.height(RowHeaderH).padding(start = ContentStart),
         )
-        val memory = remember { RowFocusMemory() }
-        CompositionLocalProvider(LocalBringIntoViewSpec provides rowSpec, LocalRowFocusMemory provides memory) {
+        CompositionLocalProvider(LocalBringIntoViewSpec provides rowSpec) {
             LazyRow(
                 contentPadding = PaddingValues(start = ContentStart, end = ContentEnd),
                 horizontalArrangement = Arrangement.spacedBy(13.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                // ↑/↓ back into a row lands on the card that was focused there, not the nearest one.
                 modifier = Modifier
                     .fillMaxWidth()
                     // 10dp of breathing room above/below absorbs the 1.08 focus scale
                     // without the white frame being clipped by the row bounds.
-                    .height(rowHeight + 20.dp)
-                    .focusProperties { enter = { memory.last ?: FocusRequester.Default } },
-                content = { content(firstFocus) },
+                    .height(rowHeight + 20.dp),
+                content = content,
             )
         }
     }
@@ -599,6 +627,7 @@ fun TvPosterCard(
     onClick: () -> Unit,
     onFocused: () -> Unit = {},
     restoreFocus: Boolean = false,
+    focusRequester: FocusRequester? = null,
     modifier: Modifier = Modifier,
 ) {
     val ui = LocalOpenTvUi.current
@@ -610,7 +639,7 @@ fun TvPosterCard(
         label = "posterScale",
     )
     val shape = RoundedCornerShape(8.dp)
-    val fr = remember { FocusRequester() }
+    val fr = focusRequester ?: remember { FocusRequester() }
     // The target card usually already exists when another one is removed. Retry a few
     // frames: a card can still be laying out when the removal state lands.
     LaunchedEffect(restoreFocus) {
@@ -621,11 +650,6 @@ fun TvPosterCard(
             delay(60L)
         }
     }
-    val rowMemory = LocalRowFocusMemory.current
-    if (rowMemory != null) {
-        DisposableEffect(rowMemory, fr) { onDispose { if (rowMemory.last === fr) rowMemory.last = null } }
-    }
-
     Box(
         modifier = modifier
             .size(PosterW, PosterH)
@@ -639,7 +663,6 @@ fun TvPosterCard(
             .onFocusChanged {
                 // Register without launching a coroutine per focus change.
                 if (it.isFocused) {
-                    rowMemory?.last = fr
                     onFocused()
                 }
             }
@@ -726,6 +749,7 @@ private fun TvContinueCard(
     onRemove: () -> Unit,
     onFocused: () -> Unit,
     restoreFocus: Boolean,
+    focusRequester: FocusRequester? = null,
     modifier: Modifier = Modifier,
 ) {
     val ui = LocalOpenTvUi.current
@@ -737,7 +761,7 @@ private fun TvContinueCard(
         label = "cwScale",
     )
     val shape = RoundedCornerShape(8.dp)
-    val fr = remember { FocusRequester() }
+    val fr = focusRequester ?: remember { FocusRequester() }
     // The target card usually already exists when another one is removed. Retry a few
     // frames: a card can still be laying out when the removal state lands.
     LaunchedEffect(restoreFocus) {
@@ -747,10 +771,6 @@ private fun TvContinueCard(
             runCatching { fr.requestFocus() }
             delay(60L)
         }
-    }
-    val rowMemory = LocalRowFocusMemory.current
-    if (rowMemory != null) {
-        DisposableEffect(rowMemory, fr) { onDispose { if (rowMemory.last === fr) rowMemory.last = null } }
     }
     val cwVignette = remember { Brush.verticalGradient(0.4f to Color.Transparent, 1f to Color(0xE6000000)) }
 
@@ -767,7 +787,6 @@ private fun TvContinueCard(
             .onFocusChanged {
                 // Register without launching a coroutine per focus change.
                 if (it.isFocused) {
-                    rowMemory?.last = fr
                     onFocused()
                 }
             }
@@ -871,13 +890,8 @@ private fun TvHero(
         title = spanish.title.ifBlank { baseItem.title },
         synopsis = spanish.overview.ifBlank { baseItem.synopsis },
     ) else baseItem
-    // ↑ from the hero buttons goes to the top bar (the LazyColumn would swallow it otherwise).
     val upMod = Modifier.focusProperties { if (upFocus != null) up = upFocus }
-    // ↓ from "Más información" must land on Seguir viendo, not skip to trending.
-    val downTarget = downFocus
-    val moreInfoMod = upMod.then(
-        if (downTarget != null) Modifier.focusProperties { down = downTarget } else Modifier,
-    )
+    val moreInfoMod = upMod
     val inList = isInMyList(item.id)
 
     // Full-bleed to the top edge: the backdrop also fills the area behind the top bar
