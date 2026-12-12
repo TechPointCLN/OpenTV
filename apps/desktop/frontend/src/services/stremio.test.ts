@@ -160,7 +160,7 @@ const series: MediaItem = {
 describe('loadTitleDetail', () => {
   it('uses detail: + episodes: of the preferred season, then loads other seasons on demand', async () => {
     tmdbMock.mockImplementation(async (list: string) => {
-      if (list === 'detail:tt0903747') {
+      if (list === 'detail:tt0903747' || list === 'detail:tt0903747:tv') {
         return {
           tmdbId: 1396,
           item: { kind: 'tv', title: 'Breaking Bad', overview: 'Un profesor…', runtime: 47, genres: ['Drama'] },

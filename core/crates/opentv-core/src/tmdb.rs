@@ -374,20 +374,16 @@ impl TmdbClient {
             Ok(v) => v,
             Err(e) => return json!({ "error": e }),
         };
-        let movie_hit = data["movie_results"].as_array().and_then(|a| a.first());
-        let tv_hit = data["tv_results"].as_array().and_then(|a| a.first());
-        let out = if let Some(r) = movie_hit.or(tv_hit) {
-            let kind = if movie_hit.is_some() { "movie" } else { "tv" };
-            json!({
+        let out = match pick_find_hit(&data, None) {
+            (kind, Some(r)) => json!({
                 "item": {
                     "tmdbId": r["id"],
                     "kind": kind,
                     "title": r["title"].as_str().or_else(|| r["name"].as_str()).unwrap_or(""),
                     "overview": r["overview"].as_str().unwrap_or("")
                 }
-            })
-        } else {
-            json!({ "item": null })
+            }),
+            (_, None) => json!({ "item": null }),
         };
         let mut cache = self.es_cache.write().await;
         if cache.len() >= ES_CACHE_MAX {
@@ -620,14 +616,24 @@ impl TmdbClient {
     }
 
     /// Title page from TMDB: Spanish metadata, credits, seasons and related titles.
-    async fn detail(&self, imdb: &str) -> Value {
+    /// Accepts `tt…` or `tt…:tv` / `tt…:movie` so series with duplicate movie entries on
+    /// TMDB `/find` (like Percy Jackson or Fool Night) never flip to `movie`.
+    async fn detail(&self, spec: &str) -> Value {
+        let (imdb, hint) = match spec.split_once(':') {
+            Some((id, h @ ("tv" | "movie"))) => (id, Some(h)),
+            Some((id, _)) => (id, None),
+            None => (spec, None),
+        };
         if !is_imdb_id(imdb) {
             return json!({ "error": "Id no válido" });
         }
         let Some(creds) = &self.creds else {
             return json!({ "error": "Sin clave de TMDB", "unavailable": true });
         };
-        let key = format!("d:{imdb}");
+        let key = match hint {
+            Some(h) => format!("d:{imdb}:{h}"),
+            None => format!("d:{imdb}"),
+        };
         {
             let guard = self.es_cache.read().await;
             if let Some(hit) = guard.get(&key) {
@@ -643,13 +649,8 @@ impl TmdbClient {
             Ok(v) => v,
             Err(e) => return json!({ "error": e }),
         };
-        let movie_hit = found["movie_results"].as_array().and_then(|a| a.first());
-        let tv_hit = found["tv_results"].as_array().and_then(|a| a.first());
-        let (kind, tmdb_id) = match (movie_hit, tv_hit) {
-            (Some(m), _) => ("movie", m["id"].as_u64()),
-            (None, Some(t)) => ("tv", t["id"].as_u64()),
-            _ => ("movie", None),
-        };
+        let (kind, hit) = pick_find_hit(&found, hint);
+        let tmdb_id = hit.and_then(|h| h["id"].as_u64());
         let Some(tmdb_id) = tmdb_id else {
             return json!({ "error": "Título no encontrado en TMDB" });
         };
@@ -1135,6 +1136,34 @@ pub fn parse_episodes_name(rest: &str) -> Option<(u64, u32)> {
         return None;
     }
     Some((id.parse().ok()?, season.parse().ok()?))
+}
+
+/// Picks the best TMDB `/find/{imdb}` hit. TMDB sometimes returns both `movie_results`
+/// and `tv_results` for the same IMDb id (e.g. a stray movie/special attached to a series);
+/// honour an explicit `hint` ("tv" | "movie") first, otherwise compare vote_count & popularity.
+pub fn pick_find_hit<'a>(found: &'a Value, hint: Option<&str>) -> (&'static str, Option<&'a Value>) {
+    let movie_hit = found["movie_results"].as_array().and_then(|a| a.first());
+    let tv_hit = found["tv_results"].as_array().and_then(|a| a.first());
+    match (hint, movie_hit, tv_hit) {
+        (Some("tv"), _, Some(t)) => ("tv", Some(t)),
+        (Some("movie"), Some(m), _) => ("movie", Some(m)),
+        (_, Some(m), Some(t)) => {
+            let m_votes = m["vote_count"].as_u64().unwrap_or(0);
+            let t_votes = t["vote_count"].as_u64().unwrap_or(0);
+            if t_votes > m_votes {
+                ("tv", Some(t))
+            } else if m_votes > t_votes {
+                ("movie", Some(m))
+            } else {
+                let m_pop = m["popularity"].as_f64().unwrap_or(0.0);
+                let t_pop = t["popularity"].as_f64().unwrap_or(0.0);
+                if t_pop >= m_pop { ("tv", Some(t)) } else { ("movie", Some(m)) }
+            }
+        }
+        (_, Some(m), None) => ("movie", Some(m)),
+        (_, None, Some(t)) => ("tv", Some(t)),
+        _ => ("movie", None),
+    }
 }
 
 /// Maps `/movie/{id}` or `/tv/{id}` (with `append_to_response=credits,...`) to the detail
@@ -1798,5 +1827,19 @@ mod tests {
         assert_eq!(tv_anim.kind, "tv");
         assert!(tv_anim.primary.contains("with_genres=10762,16"));
         assert!(tv_anim.primary.contains("without_keywords=161919"));
+    }
+
+    #[test]
+    fn pick_find_hit_prefers_hint_or_stronger_tv_hit() {
+        let found = json!({
+            "movie_results": [{ "id": 999, "vote_count": 2, "popularity": 1.5 }],
+            "tv_results": [{ "id": 103540, "vote_count": 48, "popularity": 45.8 }]
+        });
+        assert_eq!(pick_find_hit(&found, None).0, "tv");
+        assert_eq!(pick_find_hit(&found, Some("tv")).0, "tv");
+        assert_eq!(pick_find_hit(&found, Some("movie")).0, "movie");
+
+        let only_movie = json!({ "movie_results": [{ "id": 55, "vote_count": 10 }], "tv_results": [] });
+        assert_eq!(pick_find_hit(&only_movie, Some("tv")).0, "movie");
     }
 }

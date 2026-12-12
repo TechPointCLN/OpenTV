@@ -50,7 +50,7 @@ class LiveTvRepository(
 
     private fun isXuperLivePlugin(p: InstalledPlugin): Boolean =
         p.kind == "kino-js" && p.rawRepoBase.isNotBlank() &&
-            (p.id.contains("xuper", ignoreCase = true) || p.name.equals("Xuper", ignoreCase = true))
+            (p.id.contains("xuper", ignoreCase = true) || p.name.contains("xuper", ignoreCase = true))
 
     suspend fun loadChannels(
         playlists: List<M3uPlaylist>,
@@ -143,8 +143,8 @@ class LiveTvRepository(
             async { fetchStremioTvPlugin(plugin) }
         }
 
-        val jsChannels = jsPlugins?.fetchLiveChannels(plugins).orEmpty()
-        val channels = (jobs + webJobs + stremioJobs).awaitAll().flatten().plus(jsChannels).distinctBy { it.url }
+        val jsJob = async { jsPlugins?.fetchLiveChannels(plugins).orEmpty() }
+        val channels = (jobs + webJobs + stremioJobs).awaitAll().flatten().plus(jsJob.await()).distinctBy { it.url }
         channels to epgUrls.toList()
     }
 

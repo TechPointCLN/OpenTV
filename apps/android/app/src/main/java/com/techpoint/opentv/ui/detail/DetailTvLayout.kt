@@ -917,7 +917,7 @@ private fun TvGlassButton(
         modifier = modifier
             .height(42.dp)
             .then(if (label == null) Modifier.width(42.dp) else Modifier)
-            .tvDetailFocusRing(focused, if (label == null) 21.dp else 10.dp, OpenTvColors.FocusRing)
+            .tvDetailFocusRing(focused, 21.dp, OpenTvColors.FocusRing)
             .clip(shape)
             .background(bg)
             .clickable(interactionSource = interaction, indication = null, onClick = onClick)

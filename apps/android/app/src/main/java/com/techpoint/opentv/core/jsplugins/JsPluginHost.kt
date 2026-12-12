@@ -229,9 +229,9 @@ class JsPluginHost(
     /** Older Xuper installs may predate the `live` capability flag; its plugin exports live(). */
     private fun isXuperLivePlugin(p: InstalledPlugin): Boolean =
         p.kind == "kino-js" && p.rawRepoBase.isNotBlank() &&
-            (p.id.contains("xuper", ignoreCase = true) || p.name.equals("Xuper", ignoreCase = true))
+            (p.id.contains("xuper", ignoreCase = true) || p.name.contains("xuper", ignoreCase = true))
 
-    /** Calls `live()` on every enabled JS live adapter, in parallel. */
+    /** Calls `live()` on every enabled JS live adapter, in parallel (QuickJS first, WebView fallback). */
     suspend fun fetchLiveChannels(plugins: List<InstalledPlugin>): List<LiveChannel> {
         installed = plugins
         val livePlugins = plugins.filter {
@@ -242,10 +242,25 @@ class JsPluginHost(
             livePlugins.map { plugin ->
                 async {
                     try {
-                        querySlots.withPermit { withView(plugin.id) { queryLivePlugin(plugin) } }
+                        if (plugin.id !in quickJsFallback) {
+                            try {
+                                queryLivePlugin(plugin, useQuickJs = true)
+                            } catch (e: CallError) {
+                                if (e.code in FALLBACK_CODES) {
+                                    quickJsFallback.add(plugin.id)
+                                    Log.i(TAG, "${plugin.name} live: requiere WebView (${e.code}: ${e.message}), usando fallback")
+                                    querySlots.withPermit { withView(plugin.id) { queryLivePlugin(plugin, useQuickJs = false) } }
+                                } else {
+                                    throw e
+                                }
+                            }
+                        } else {
+                            querySlots.withPermit { withView(plugin.id) { queryLivePlugin(plugin, useQuickJs = false) } }
+                        }
                     } catch (e: CancellationException) {
                         throw e
-                    } catch (_: Exception) {
+                    } catch (e: Exception) {
+                        Log.w(TAG, "${plugin.name} live() falló: ${e.message}")
                         emptyList()
                     }
                 }
@@ -253,10 +268,18 @@ class JsPluginHost(
         }
     }
 
-    private suspend fun queryLivePlugin(plugin: InstalledPlugin): List<LiveChannel> {
-        val exported = ensureLoaded(plugin.id, plugin.name, plugin.rawRepoBase, plugin.allowLan)
+    private suspend fun queryLivePlugin(plugin: InstalledPlugin, useQuickJs: Boolean): List<LiveChannel> {
+        val exported = if (useQuickJs) {
+            ensureLoadedQuickJs(plugin.id, plugin.name, plugin.rawRepoBase, plugin.allowLan)
+        } else {
+            ensureLoaded(plugin.id, plugin.name, plugin.rawRepoBase, plugin.allowLan)
+        }
         if ("live" !in exported) throw CallError("El plugin no tiene live", "not_supported")
-        val value = callPlugin(plugin.id, "live", JsonObject(emptyMap()), LIVE_MS)
+        val value = if (useQuickJs) {
+            callPluginQuickJs(plugin.id, "live", null, LIVE_MS)
+        } else {
+            callPlugin(plugin.id, "live", null, LIVE_MS)
+        }
         val rows = when (value) {
             is JsonArray -> value
             is JsonObject -> (value["channels"] as? JsonArray)
@@ -610,7 +633,7 @@ class JsPluginHost(
     }
 
     /** Executes one plugin function inside Rust QuickJS; throws `CallError(..., "needs_webview")` if browser/door is needed. */
-    private suspend fun callPluginQuickJs(key: String, fn: String, arg: JsonElement, timeoutMs: Long): JsonElement? {
+    private suspend fun callPluginQuickJs(key: String, fn: String, arg: JsonElement?, timeoutMs: Long): JsonElement? {
         val (code, manifest, allowLan) = quickJsSources[key] ?: throw CallError("Plugin no cargado", "unavailable")
         val res = RustServiceBridge.callRpc(
             "jsPluginCall",
@@ -618,7 +641,7 @@ class JsPluginHost(
                 put("key", key)
                 put("code", code)
                 put("fn", fn)
-                put("args", JsonArray(listOf(arg)))
+                put("args", if (arg != null) JsonArray(listOf(arg)) else JsonArray(emptyList()))
                 put("setup", buildJsonObject {
                     put("manifest", manifest)
                     put("storage", storageFor(key))
@@ -658,7 +681,7 @@ class JsPluginHost(
         return res["value"]
     }
 
-    private suspend fun callPlugin(key: String, fn: String, arg: JsonElement, timeoutMs: Long): JsonElement? {
+    private suspend fun callPlugin(key: String, fn: String, arg: JsonElement?, timeoutMs: Long): JsonElement? {
         val view = views[key]?.takeIf { !it.destroyed } ?: throw CallError("Plugin no cargado", "unavailable")
         return request(
             view,
@@ -666,7 +689,7 @@ class JsPluginHost(
                 put("kind", "call")
                 put("key", key)
                 put("fn", fn)
-                put("args", JsonArray(listOf(arg)))
+                put("args", if (arg != null) JsonArray(listOf(arg)) else JsonArray(emptyList()))
             },
             timeoutMs,
         )

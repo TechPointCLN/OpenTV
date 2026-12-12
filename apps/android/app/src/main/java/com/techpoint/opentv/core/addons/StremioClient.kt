@@ -554,8 +554,9 @@ class StremioClient(
 
     /** TMDB detail through the core; null when unavailable so the caller uses Cinemeta. */
     private suspend fun tmdbDetail(item: MediaItem, imdb: String, preferSeason: Int): TitleDetail? {
+        val listArg = if (item.isSeries) "detail:$imdb:tv" else "detail:$imdb"
         val res = runCatching {
-            RustServiceBridge.callRpc("tmdb", buildJsonObject { put("list", "detail:$imdb") })
+            RustServiceBridge.callRpc("tmdb", buildJsonObject { put("list", listArg) })
         }.getOrNull()
         val parsed = TmdbDetail.parseDetail(res, item) ?: return null
         if (parsed.tmdbId.isNotBlank()) {

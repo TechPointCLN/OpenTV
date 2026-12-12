@@ -630,21 +630,22 @@ async function fetchCoreList(list: string): Promise<MediaItem[]> {
 const detailCache = new Map<string, Promise<TmdbDetailAnswer | null>>();
 const seasonCache = new Map<string, Promise<Episode[]>>();
 
-function fetchTmdbDetail(imdbId: string): Promise<TmdbDetailAnswer | null> {
-  const hit = detailCache.get(imdbId);
+function fetchTmdbDetail(imdbId: string, kindHint?: 'tv'): Promise<TmdbDetailAnswer | null> {
+  const spec = kindHint ? `${imdbId}:${kindHint}` : imdbId;
+  const hit = detailCache.get(spec);
   if (hit) return hit;
   const p = desktopApi
-    .tmdb<TmdbDetailAnswer>(`detail:${imdbId}`)
+    .tmdb<TmdbDetailAnswer>(`detail:${spec}`)
     .then((res) => {
       if (res?.unavailable) coreUnavailableUntil = Date.now() + CORE_UNAVAILABLE_RETRY_MS;
-      if (!res || res.unavailable || !res.item) detailCache.delete(imdbId);
+      if (!res || res.unavailable || !res.item) detailCache.delete(spec);
       return res ?? null;
     })
     .catch(() => {
-      detailCache.delete(imdbId);
+      detailCache.delete(spec);
       return null;
     });
-  detailCache.set(imdbId, p);
+  detailCache.set(spec, p);
   return p;
 }
 
@@ -729,7 +730,7 @@ async function loadFallbackRelated(
 
 async function loadTmdbTitleDetail(item: MediaItem, imdb: string, preferredSeason?: number): Promise<TitleDetail | null> {
   if (Date.now() < coreUnavailableUntil) return null;
-  const mapped = mapTmdbDetail(item, await fetchTmdbDetail(imdb));
+  const mapped = mapTmdbDetail(item, await fetchTmdbDetail(imdb, item.type !== 'movie' ? 'tv' : undefined));
   if (!mapped) return null;
   const related =
     mapped.related.length > 0
