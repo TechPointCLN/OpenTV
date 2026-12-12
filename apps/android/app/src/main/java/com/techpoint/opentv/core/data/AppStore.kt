@@ -408,7 +408,13 @@ class AppStore(context: Context) {
             val haystack = "${p.id} ${p.name} ${p.url} ${p.rawRepoBase}".lowercase()
             return p.builtin || recommended.any { haystack.contains(it) }
         }
-        s.copy(plugins = s.plugins.filter(::keep))
+        s.copy(plugins = s.plugins.filter(::keep).map { p ->
+            if (p.builtin || recommended.any { "${p.id} ${p.name} ${p.url} ${p.rawRepoBase}".lowercase().contains(it) }) {
+                p.copy(disabled = false)
+            } else {
+                p
+            }
+        })
     }
 
     fun markOptimizationDone() = mutate { it.copy(optimizationDone = true) }

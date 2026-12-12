@@ -1,5 +1,11 @@
 # Cambios
 
+## 4.0.3 — Mantenimiento (2026-12-12)
+
+- Aplicación pausada temporalmente en PC y Android.
+- Pantalla de aviso: la app dejó de funcionar mientras se corrigen problemas.
+- Se publicará una nueva versión cuando esté estable.
+
 ## 4.0.2 — Navegación TV y carga de canales (2026-12-12)
 
 ### Android TV / Fire TV / Android

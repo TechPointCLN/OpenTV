@@ -86,6 +86,7 @@ import com.techpoint.opentv.service.RustServiceBridge
 import com.techpoint.opentv.ui.components.OpenTvChip
 import com.techpoint.opentv.ui.components.OpenTvGlassButton
 import com.techpoint.opentv.ui.components.OptimizationDialog
+import com.techpoint.opentv.ui.components.MaintenanceScreen
 import com.techpoint.opentv.ui.components.OpenTvPrimaryButton
 import com.techpoint.opentv.ui.detail.DetailScreen
 import com.techpoint.opentv.ui.home.HomeCatalogContent
@@ -145,6 +146,9 @@ sealed interface AppRoute {
     data class Settings(val initialSection: String = "playback") : AppRoute
     data object Profiles : AppRoute
 }
+
+/** Production pause switch: true only for the maintenance release. */
+private const val MAINTENANCE_MODE = true
 
 class MainActivity : ComponentActivity() {
 
@@ -621,6 +625,12 @@ private fun OpenTvRootScreen(
             releaseNotes = persisted.requiredLatestNotes,
             onRecheck = { runMandatoryUpdateCheck(force = true) },
         )
+        return
+    }
+
+    if (MAINTENANCE_MODE) {
+        // Production pause: keep the update check above alive, but expose no app content.
+        MaintenanceScreen()
         return
     }
 

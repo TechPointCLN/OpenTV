@@ -58,7 +58,7 @@ class LiveTvRepository(
         val value: Pair<List<LiveChannel>, List<String>>,
     )
     @Volatile private var channelsCache: CachedChannels? = null
-    private val channelsCacheTtlMs = 3 * 60_000L
+    private val channelsCacheTtlMs = 10 * 60_000L
 
     private fun channelsKey(playlists: List<M3uPlaylist>, plugins: List<InstalledPlugin>): String =
         buildString {
@@ -77,7 +77,9 @@ class LiveTvRepository(
             return it.value
         }
         val loaded = loadChannelsFresh(playlists, plugins)
-        channelsCache = CachedChannels(key, now, loaded)
+        // Never cache an empty result: a failed Xuper/WebView call would otherwise
+        // hide the channel list for the whole TTL.
+        if (loaded.first.isNotEmpty()) channelsCache = CachedChannels(key, now, loaded)
         return loaded
     }
 

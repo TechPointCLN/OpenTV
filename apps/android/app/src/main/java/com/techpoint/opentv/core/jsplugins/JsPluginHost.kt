@@ -231,7 +231,7 @@ class JsPluginHost(
         p.kind == "kino-js" && p.rawRepoBase.isNotBlank() &&
             (p.id.contains("xuper", ignoreCase = true) || p.name.contains("xuper", ignoreCase = true))
 
-    /** Calls `live()` on every enabled JS live adapter, in parallel (WebView V8 JIT so bulk 3DES decryption doesn't time out in QuickJS). */
+    /** Calls `live()` on every enabled JS live adapter, in parallel (QuickJS first, WebView fallback). */
     suspend fun fetchLiveChannels(plugins: List<InstalledPlugin>): List<LiveChannel> {
         installed = plugins
         val livePlugins = plugins.filter {
@@ -242,7 +242,26 @@ class JsPluginHost(
             livePlugins.map { plugin ->
                 async {
                     try {
-                        querySlots.withPermit { withView(plugin.id) { queryLivePlugin(plugin, useQuickJs = false) } }
+                        val quick = if (plugin.id !in quickJsFallback) {
+                            try {
+                                queryLivePlugin(plugin, useQuickJs = true)
+                            } catch (e: CallError) {
+                                if (e.code in FALLBACK_CODES) {
+                                    quickJsFallback.add(plugin.id)
+                                    Log.i(TAG, "${plugin.name} live: requiere WebView (${e.code}: ${e.message}), usando fallback")
+                                    emptyList()
+                                } else {
+                                    throw e
+                                }
+                            }
+                        } else {
+                            emptyList()
+                        }
+                        if (quick.isNotEmpty()) {
+                            quick
+                        } else {
+                            querySlots.withPermit { withView(plugin.id) { queryLivePlugin(plugin, useQuickJs = false) } }
+                        }
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {

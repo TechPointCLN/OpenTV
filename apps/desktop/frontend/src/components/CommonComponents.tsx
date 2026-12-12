@@ -215,18 +215,18 @@ export const ContinueCard: React.FC<{
   onRemove: (itemId: string) => void;
 }> = React.memo(({ entry, compact = false, badge, onResume, onRemove }) => {
   const [failed, setFailed] = useState(false);
-  const src = useMemo(() => resizedImageUrl(entry.backdrop || entry.poster, 400), [entry.backdrop, entry.poster]);
+  const src = useMemo(() => resizedImageUrl(entry.poster || entry.backdrop, compact ? 360 : 460), [entry.poster, entry.backdrop, compact]);
   const pct =
     entry.durationMs > 0 ? Math.min(100, Math.max(2, Math.round((entry.positionMs / entry.durationMs) * 100))) : 0;
   const subtitle = formatContinueSubtitle(entry);
 
   return (
-    <div className={`group relative shrink-0 select-none ${compact ? 'w-[clamp(210px,18vw,270px)]' : 'w-[clamp(230px,20vw,340px)]'}`}>
+    <div className={`group relative shrink-0 select-none ${compact ? 'w-[clamp(124px,11.2vw,172px)]' : 'w-[clamp(142px,13.4vw,224px)]'}`}>
       {/* Lift via transform only; the hover shadow is `.ot-lift-shadow::after` (opacity only). */}
       <div className="ot-lift-shadow rounded-[14px] transition-transform duration-300 [--ot-lift-shadow:0_22px_50px_rgba(0,0,0,0.6)] group-hover:-translate-y-1">
       <div
         onClick={() => onResume(entry)}
-        className="relative aspect-video w-full cursor-pointer overflow-hidden rounded-[14px] bg-[#1a1a1f] light:bg-surface-alt ring-1 ring-inset ring-fg/[0.08] group-hover:ring-fg/20"
+        className="relative aspect-[2/3] w-full cursor-pointer overflow-hidden rounded-[14px] bg-[#1a1a1f] light:bg-surface-alt ring-1 ring-inset ring-fg/[0.08] group-hover:ring-fg/20"
       >
         {src && !failed ? (
           <img

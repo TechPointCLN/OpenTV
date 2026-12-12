@@ -442,7 +442,7 @@ fun TvHomeCatalog(
                             focusRowAt(rowIdx)
                         },
                         rowSpec = rowSpec,
-                        rowHeight = 104.5.dp,
+                        rowHeight = PosterH,
                     ) {
                         itemsIndexed(filteredContinue, key = { _, it -> "cw_${it.itemId}_${it.season}_${it.episode}" }) { index, entry ->
                             val k = "cw_${entry.itemId}_${entry.season}_${entry.episode}"
@@ -776,7 +776,7 @@ private fun TvContinueCard(
 
     Box(
         modifier = modifier
-            .size(186.dp, 104.5.dp)
+            .size(PosterW, PosterH)
             .zIndex(if (focused) 1f else 0f)
             .graphicsLayer {
                 val s = scaleState.value
@@ -807,7 +807,7 @@ private fun TvContinueCard(
                 onClick = onClick,
             ),
     ) {
-        val model = rememberResizedModel(entry.backdrop.ifBlank { entry.poster }, 400)
+        val model = rememberResizedModel(entry.poster.ifBlank { entry.backdrop }, 280)
         if (model != null) {
             AsyncImage(model = model, contentDescription = entry.title, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
         }

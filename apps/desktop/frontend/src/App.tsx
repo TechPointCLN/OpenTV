@@ -24,6 +24,7 @@ import { mergeSeasonEpisodes } from './services/tmdbDetail';
 import { useAppStore } from './store/useAppStore';
 import { ForceUpdateGate } from './components/ForceUpdateGate';
 import { OptimizationModal } from './components/OptimizationModal';
+import { MaintenanceScreen } from './components/MaintenanceScreen';
 import { TitleBar } from './components/TitleBar';
 import { TopNavBar } from './components/TopNavBar';
 import { TooltipLayer } from './components/TooltipLayer';
@@ -39,6 +40,9 @@ const SearchScreen = lazy(() => import('./screens/SearchScreen').then((m) => ({ 
 const PluginsScreen = lazy(() => import('./screens/PluginsScreen').then((m) => ({ default: m.PluginsScreen })));
 const SettingsScreen = lazy(() => import('./screens/SettingsScreen').then((m) => ({ default: m.SettingsScreen })));
 const ProfilesScreen = lazy(() => import('./screens/ProfilesScreen').then((m) => ({ default: m.ProfilesScreen })));
+
+/** Production pause switch: true only for the maintenance release. */
+const MAINTENANCE_MODE = true;
 
 const ScreenFallback: React.FC = () => (
   <div className="flex h-full w-full items-center justify-center bg-page">
@@ -525,7 +529,11 @@ export const App: React.FC = () => {
     for (const p of st.plugins) {
       if (p.builtin) continue;
       const haystack = `${p.id || ''} ${p.name || ''} ${p.url || ''}`.toLowerCase();
-      if (![...keep].some((k) => haystack.includes(k))) st.removePlugin(p.url);
+      if (![...keep].some((k) => haystack.includes(k))) {
+        st.removePlugin(p.url);
+      } else if (p.disabled) {
+        st.togglePluginDisabled(p.url);
+      }
     }
     try {
       localStorage.setItem('opentv_optimized_4_0', '1');
@@ -562,6 +570,10 @@ export const App: React.FC = () => {
 
   const currentDetail = detailStack[detailStack.length - 1] || null;
   const showTopNav = screen === 'home' && !(activeTab === 'live' && isFullscreen);
+
+  if (MAINTENANCE_MODE && !updateLocked) {
+    return <MaintenanceScreen />;
+  }
 
   return (
     <div className="flex h-screen w-screen flex-col overflow-hidden bg-page text-fg">
